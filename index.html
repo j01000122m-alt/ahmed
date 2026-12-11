@@ -11,8 +11,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="أحمد">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png" sizes="192x192">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
@@ -417,6 +418,27 @@ a{color:var(--green-2);text-decoration:none}
 .p2-skill.is-learning{border-color:rgba(34,197,94,.25);background:rgba(34,197,94,.07)}
 .p2-skill.is-good{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.14)}
 .p2-cv{white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.95;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px;margin-top:10px;direction:rtl;text-align:right;overflow-x:auto}
+/* ---------- الشنطة ---------- */
+.bag-tabs{display:flex;gap:8px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.bag-tab{flex:1;padding:9px 6px;border-radius:11px;font-size:13.5px;font-weight:600;color:var(--muted);text-align:center}
+.bag-tab.is-on{background:var(--green-soft);border:1px solid var(--green-line);color:var(--green-2)}
+.bag-item{display:flex;align-items:center;gap:12px;width:100%;text-align:right;padding:10px 0;border-bottom:1px solid var(--line)}
+.bag-item:last-child{border-bottom:0}
+.bag-thumb{width:56px;height:56px;border-radius:14px;flex:0 0 auto;background:var(--surface2);border:1px solid var(--line);object-fit:cover;display:grid;place-items:center;color:var(--dim)}
+.bag-thumb svg{width:22px;height:22px}
+.bag-thumb.empty-thumb{display:grid}
+.bag-photo-pick{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px dashed var(--line2);border-radius:14px;color:var(--muted);font-size:13.5px;cursor:pointer}
+.bag-photo-pick svg{width:20px;height:20px;flex:0 0 auto}
+.bag-photo-prev{width:100%;max-height:240px;object-fit:contain;border-radius:14px;border:1px solid var(--line);background:#0B0F0D;margin-top:8px}
+.bag-hero{width:100%;max-height:62vh;object-fit:contain;border-radius:16px;border:1px solid var(--line);background:#0B0F0D}
+.rem-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.rem-row:last-child{border-bottom:0}
+.rem-time{font-weight:700;font-size:13.5px;direction:ltr;flex:0 0 auto;color:var(--green-2)}
+.rem-sug{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.rem-sug button{text-align:right;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);font-size:13px;line-height:1.7}
+.bag-item > svg{width:18px;height:18px;flex:0 0 auto;color:var(--dim)}
+.bag-item .item-title{font-size:14.5px}
+
 </style>
 </head>
 <body>
@@ -560,7 +582,8 @@ const S = {
   authNotice: '',
   goalFilter: 'all',
   taskFilter: 'today',
-  showDoneGoals: false
+  showDoneGoals: false,
+  bag: [], bagTab: 'lecture', bagMissing: false, bagSigning: false, bagFile: null, reminders: []
 };
 
 const local = {
@@ -778,7 +801,7 @@ function saveCache() {
     localStorage.setItem(LS.cache, JSON.stringify({
       profile: S.profile, link: S.link, partner: S.partner, ownerId: S.ownerId,
       sharing: S.sharing, goals: S.goals, tasks: S.tasks, progress: S.progress,
-      welcome: S.welcome, savedAt: Date.now()
+      welcome: S.welcome, bag: S.bag, reminders: S.reminders, savedAt: Date.now()
     }));
   } catch (e) {}
 }
@@ -857,6 +880,8 @@ async function loadAll() {
 
   try { await loadPhase2(); } catch (e) { S.p2Missing = true; }
   try { await loadPhase34(); } catch (e) { S.p3Missing = true; }
+  try { await loadBag(); } catch (e) { S.bagMissing = true; S.bag = []; }
+  try { await loadReminders(); } catch (e) { S.reminders = []; }
 
   S.loadedAt = Date.now();
   S.fromCache = false;
@@ -872,6 +897,7 @@ function hydrateFromCache() {
   S.profile = c.profile; S.link = c.link; S.partner = c.partner; S.ownerId = c.ownerId;
   S.sharing = c.sharing; S.goals = c.goals || []; S.tasks = c.tasks || [];
   S.progress = c.progress || {}; S.welcome = c.welcome; S.loadedAt = c.savedAt || 0;
+  S.bag = c.bag || []; S.reminders = c.reminders || [];
   S.fromCache = true;
   return true;
 }
@@ -1045,7 +1071,9 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M4.4 12H2.2M21.8 12h-2.2M6.4 6.4L4.8 4.8M19.2 19.2l-1.6-1.6M17.6 6.4l1.6-1.6M4.8 19.2l1.6-1.6"/>',
   share: '<circle cx="17.5" cy="6" r="2.6"/><circle cx="6.5" cy="12" r="2.6"/><circle cx="17.5" cy="18" r="2.6"/><path d="M9 10.7l6-3.4M9 13.3l6 3.4"/>',
   arrow: '<path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/>',
-  cloud: '<path d="M7.5 18.5a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.7-1.5 3.8 3.8 0 0 1 .7 7.5"/>'
+  cloud: '<path d="M7.5 18.5a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.7-1.5 3.8 3.8 0 0 1 .7 7.5"/>',
+  bag: '<path d="M6.2 8.4h11.6l1.1 10.4a1.7 1.7 0 0 1-1.7 1.9H6.8a1.7 1.7 0 0 1-1.7-1.9L6.2 8.4z"/><path d="M9 8.4V7a3 3 0 0 1 6 0v1.4"/><path d="M9.6 13.6h4.8"/>',
+  photo: '<rect x="3.4" y="5.2" width="17.2" height="13.6" rx="3.2"/><circle cx="8.6" cy="10" r="1.5"/><path d="M5 17l4.6-4.3 3.3 3 2.4-2.1L20.6 17"/>'
 };
 
 function ic(name, cls) {
@@ -1189,6 +1217,7 @@ const NAV_AHMED = [
   { route: 'home', label: 'الرئيسية', icon: 'home' },
   { route: 'plan', label: 'الخطة', icon: 'target' },
   { route: 'path', label: 'المسار', icon: 'list' },
+  { route: 'bag', label: 'الشنطة', icon: 'bag' },
   { route: 'deen', label: 'الدين', icon: 'moon' },
   { route: 'reports', label: 'التقارير', icon: 'chart' }
 ];
@@ -1209,7 +1238,7 @@ const NAV_JANA = [
 function allowedRoutes() {
   return S.profile && S.profile.role === 'jana'
     ? NAV_JANA2.map(n => n.route).concat(['share', 'reading'])
-    : NAV_AHMED.map(n => n.route).concat(PLAN_ROUTES).concat(PATH_ROUTES).concat(['shared', 'surprises', 'settings', 'notes', 'weekly']);
+    : NAV_AHMED.map(n => n.route).concat(PLAN_ROUTES).concat(PATH_ROUTES).concat(['shared', 'surprises', 'settings', 'notes', 'weekly', 'bag']);
 }
 
 function topbar(sub) {
@@ -1245,6 +1274,7 @@ function viewShell() {
   else if (route === 'fitness') body = planStrip('fitness') + viewFitness();
   else if (route === 'swim') body = planStrip('swim') + viewSwim();
   else if (route === 'nutrition') body = planStrip('nutrition') + viewNutrition();
+  else if (route === 'bag') body = viewBag();
   else if (route === 'deen') body = viewDeen();
   else if (route === 'reports') body = viewReports();
   else if (route === 'path' || route === 'career') body = pathStrip('career') + viewCareer();
@@ -1734,10 +1764,15 @@ function sharingCard() {
         '<div class="tiny dim">تشوف مهامك وحالتها، واللي خلصته النهاردة.</div></div>' +
       '<button class="switch ' + (sh.share_tasks ? 'is-on' : '') + '" data-act="toggle-share" data-k="share_tasks" aria-label="مشاركة المهام"></button>' +
     '</div>' +
+    '<div class="switch-row">' +
+      '<div style="flex:1"><div class="h3">الشنطة</div>' +
+        '<div class="tiny dim">تشوف تشجيراتك وملخصاتك اللي في الشنطة، وملاحظات المعرفة.</div></div>' +
+      '<button class="switch ' + (sh.share_learning ? 'is-on' : '') + '" data-act="toggle-share" data-k="share_learning" aria-label="مشاركة الشنطة"></button>' +
+    '</div>' +
     '<div class="divider"></div>' +
     '<div class="kv"><span class="kv-k">بتشوف دلوقتي</span><span class="kv-v">' +
-      ((sh.share_goals || sh.share_tasks)
-        ? [sh.share_goals ? 'الأهداف' : '', sh.share_tasks ? 'المهام' : ''].filter(Boolean).join(' + ')
+      ((sh.share_goals || sh.share_tasks || sh.share_learning)
+        ? [sh.share_goals ? 'الأهداف' : '', sh.share_tasks ? 'المهام' : '', sh.share_learning ? 'الشنطة' : ''].filter(Boolean).join(' + ')
         : 'ولا حاجة') + '</span></div>' +
     '<div class="kv"><span class="kv-k">ملاحظاتك ويومياتك</span><span class="kv-v">خاصة بيك دايمًا</span></div>' +
   '</div>';
@@ -1832,6 +1867,7 @@ function viewSettings() {
       linkingCard() +
       (isJana ? '' : sharingCard()) +
       (isJana ? '' : locationCard()) +
+      pushCard() +
       welcomePreviewCard() +
       dataCard() +
       privacyCard() +
@@ -2608,6 +2644,16 @@ const ACTIONS = {
   },
   'tour-skip': () => finishOnboarding(),
 
+  'bag-tab': el => { S.bagTab = el.dataset.k; render(); },
+  'bag-new': el => { S.bagFile = null; openSheet(sheetBag(null, el.dataset.k || S.bagTab)); },
+  'bag-open': el => { const it = (S.bag || []).filter(x => x.id === el.dataset.id)[0]; if (it) openSheet(sheetBagView(it)); },
+  'bag-edit': el => { const it = (S.bag || []).filter(x => x.id === el.dataset.id)[0]; if (it) { S.bagFile = null; openSheet(sheetBag(it)); } },
+  'bag-ask-delete': el => openSheet(sheetConfirm('حذف العنصر؟', 'العنصر هيتحذف نهائيًا من الشنطة، ومعاه صورته.', 'احذف', 'bag-del', el.dataset.id)),
+  'bag-del': el => deleteBagItem(el.dataset.id).catch(e => toast((e && e.message) || 'مش عارفين نحذف', 'bad')),
+  'push-enable': () => { enablePush().then(() => { toast('الإشعارات شغالة ✓', 'good'); render(); }).catch(e => toast((e && e.message) || 'مش قادرين نفعّل الإشعارات', 'bad')); },
+  'rem-toggle': el => setReminder(el.dataset.id, { enabled: el.dataset.on !== '1' }).catch(e => toast((e && e.message) || 'مش عارفين نعدّل', 'bad')),
+  'rem-del': el => delReminder(el.dataset.id).catch(e => toast((e && e.message) || 'مش عارفين نحذف', 'bad')),
+  'rem-sug': el => { const g = REM_SUGGEST[+el.dataset.i]; if (g) addReminder(g.title, g.time).catch(e => toast((e && e.message) || 'مش عارفين نضيف', 'bad')); },
   'close-sheet': () => closeSheet(),
   'noop': () => {}
 };
@@ -6773,6 +6819,30 @@ Object.assign(P2_FORMS, {
   }
 });
 
+Object.assign(P2_FORMS, {
+  bag: saveBagItem,
+  reminder: async form => {
+    const v = formVals(form);
+    await addReminder(v.g('title'), v.g('time'));
+  }
+});
+
+/* معاينة الصورة قبل الرفع */
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (!el || el.id !== 'bg-photo') return;
+  const f = el.files && el.files[0];
+  if (!f) return;
+  S.bagFile = f;
+  const wrap = document.getElementById('bg-photo-wrap');
+  const lbl = document.getElementById('bg-photo-lbl');
+  if (lbl) lbl.textContent = 'الصورة اتاختارت ✓';
+  if (wrap) {
+    const u = URL.createObjectURL(f);
+    wrap.innerHTML = '<img class="bag-photo-prev" src="' + u + '" alt="">';
+  }
+});
+
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -6844,6 +6914,373 @@ setInterval(() => {
   if (!S.profile.lat && S.profile.lat !== 0) return;
   render();
 }, 30000);
+
+/* ===============================================================
+   الشنطة — محاضرات ودروس + مذاكرة
+   =============================================================== */
+const BAG_BUCKET = 'bag';
+const BAG_SIGN_MS = 7 * 86400000;
+const BAG_URLS_LS = 'ahmed.bagurls.v1';
+
+function bagUrlsStore() {
+  try { return JSON.parse(localStorage.getItem(BAG_URLS_LS) || '{}') || {}; }
+  catch (e) { return {}; }
+}
+function bagUrlsSave(o) {
+  try { localStorage.setItem(BAG_URLS_LS, JSON.stringify(o)); } catch (e) {}
+}
+function bagUrl(path) {
+  if (!path) return '';
+  const o = bagUrlsStore()[path];
+  if (o && o.url && o.exp > Date.now() + 600000) return o.url;
+  return '';
+}
+function bagUrlSet(path, url) {
+  const o = bagUrlsStore();
+  o[path] = { url: url, exp: Date.now() + BAG_SIGN_MS };
+  bagUrlsSave(o);
+}
+function bagOwner() { return S.ownerId || (S.profile && S.profile.id); }
+
+async function loadBag() {
+  const owner = bagOwner();
+  if (!owner) return;
+  S.bag = await db.select('bag_items',
+    'select=*&owner_id=eq.' + owner + '&order=item_date.desc,created_at.desc') || [];
+  S.bagMissing = false;
+}
+
+/* توقيع روابط الصور (مجمّع مرة واحدة لكل دفعة) */
+async function signBagUrls(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  await ensureToken();
+  const token = S.session && S.session.access_token;
+  const res = await fetch(base() + '/storage/v1/object/sign/' + BAG_BUCKET, {
+    method: 'POST',
+    headers: { apikey: anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: Math.floor(BAG_SIGN_MS / 1000), paths: list })
+  });
+  if (!res.ok) throw new Error('توقيع الصور فشل (' + res.status + ')');
+  const rows = await res.json();
+  (rows || []).forEach(r => {
+    if (!r || !r.signedURL) return;
+    const p = r.path || '';
+    if (!p) return;
+    bagUrlSet(p, base() + '/storage/v1' + r.signedURL);
+  });
+}
+
+/* ضغط الصورة على الجهاز قبل الرفع */
+function compressImage(file, maxSide, quality) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let w = img.naturalWidth, h = img.naturalHeight;
+        const m = Math.max(w, h) || 1;
+        if (m > maxSide) { const k = maxSide / m; w = Math.round(w * k); h = Math.round(h * k); }
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#0A0C0B'; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        cv.toBlob(b => { URL.revokeObjectURL(url); b ? resolve(b) : reject(new Error('مقدرناش نجهّز الصورة')); }, 'image/jpeg', quality || 0.8);
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('الملف مش صورة مقروءة')); };
+    img.src = url;
+  });
+}
+
+async function uploadBagImage(blob) {
+  await ensureToken();
+  const token = S.session && S.session.access_token;
+  const uid = S.profile.id;
+  const path = uid + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)) + '.jpg';
+  const res = await fetch(base() + '/storage/v1/object/' + BAG_BUCKET + '/' + path, {
+    method: 'POST',
+    headers: { apikey: anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+    body: blob
+  });
+  if (!res.ok) {
+    let msg = ''; try { msg = await res.text(); } catch (e) {}
+    throw new Error('رفع الصورة فشل (' + res.status + ') ' + (msg || '').slice(0, 140));
+  }
+  try { await signBagUrls([path]); } catch (e) {}
+  return path;
+}
+
+async function deleteBagImage(path) {
+  if (!path) return;
+  try {
+    await ensureToken();
+    await fetch(base() + '/storage/v1/object/' + BAG_BUCKET + '/' + path, {
+      method: 'DELETE',
+      headers: { apikey: anonKey(), Authorization: 'Bearer ' + S.session.access_token }
+    });
+  } catch (e) {}
+}
+
+const BAG_PARTS = [
+  { key: 'lecture', label: 'محاضرات ودروس', sub: 'تشجيرات المحاضرات والدروس الدينية', ph: 'مثال: تشجير درس الصبر' },
+  { key: 'study', label: 'مذاكرة', sub: 'تلخيصات وملفات المذاكرة', ph: 'مثال: ملخص محاضرة الفسيولوجي' }
+];
+function bagPart(key) { return BAG_PARTS.filter(p => p.key === key)[0] || BAG_PARTS[0]; }
+
+function viewBag() {
+  const tab = S.bagTab || 'lecture';
+  const part = bagPart(tab);
+  const items = (S.bag || []).filter(i => (i.part || 'lecture') === tab);
+  const missing = items.filter(i => i.image_path && !bagUrl(i.image_path)).map(i => i.image_path);
+  if (missing.length && navigator.onLine && !S.bagSigning) {
+    S.bagSigning = true;
+    signBagUrls(missing)
+      .then(() => { S.bagSigning = false; if (S.route === 'bag') render(); })
+      .catch(() => { S.bagSigning = false; });
+  }
+
+  const list = items.length
+    ? '<div class="card-flat">' + items.map(i => {
+        const u = bagUrl(i.image_path);
+        const thumb = u
+          ? '<img class="bag-thumb" src="' + esc(u) + '" alt="">'
+          : '<div class="bag-thumb">' + ic(i.image_path ? 'photo' : 'edit') + '</div>';
+        return '<button class="bag-item" data-act="bag-open" data-id="' + i.id + '">' + thumb +
+          '<div style="flex:1;min-width:0">' +
+            '<div class="item-title">' + esc(i.title || '') + '</div>' +
+            '<div class="item-meta"><span>' + esc(fmtDateShort(i.item_date)) + '</span>' +
+              '<span class="tag">' + esc(bagPart(i.part).label) + '</span></div>' +
+          '</div>' + ic('back') + '</button>';
+      }).join('') + '</div>'
+    : emptyState('bag', 'الشنطة فاضية هنا',
+        tab === 'lecture' ? 'أول تشجير أو ملاحظة من درس تحطها هنا، وتفضل معاك.' : 'أول ملخص مذاكرة تحطه هنا، وتفضل معاك.');
+
+  return '<div class="wrap" style="padding-top:16px">' + offlineBanner() +
+    '<div class="stack">' +
+      '<div><div class="h1">الشنطة</div>' +
+        '<div class="small muted" style="margin-top:2px">كل اللي جمعته من الدروس والمذاكرة في مكان واحد</div></div>' +
+      '<div class="bag-tabs">' + BAG_PARTS.map(p =>
+        '<button class="bag-tab ' + (p.key === tab ? 'is-on' : '') + '" data-act="bag-tab" data-k="' + p.key + '">' + p.label + '</button>').join('') + '</div>' +
+      '<div class="small muted">' + esc(part.sub) + '</div>' +
+      '<button class="btn btn-primary btn-block" data-act="bag-new" data-k="' + tab + '">' + ic('plus') + ' إضافة في ' + part.label + '</button>' +
+      list +
+      (S.bagMissing ? '<div class="banner">' + ic('alert') + '<span>جدول الشنطة لسه مش متظبط على السيرفر.</span></div>' : '') +
+    '</div></div>';
+}
+
+function sheetBag(item, partKey) {
+  const it = item || {};
+  const part = bagPart(it.part || partKey || S.bagTab);
+  const u = bagUrl(it.image_path);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px">' +
+      '<div class="h2">' + (it.id ? 'تعديل العنصر' : 'إضافة في ' + part.label) + '</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إلغاء</button>' +
+    '</div>' +
+    '<form data-form="bag" data-id="' + (it.id || '') + '" data-part="' + part.key + '" class="stack">' +
+      '<div class="field"><label for="bg-title">العنوان</label>' +
+        '<input class="input" id="bg-title" name="title" required maxlength="200" placeholder="' + esc(part.ph) + '" value="' + esc(it.title || '') + '"></div>' +
+      '<div class="field"><label for="bg-date">التاريخ</label>' +
+        '<input class="input" id="bg-date" name="item_date" type="date" value="' + esc(it.item_date || todayISO()) + '"></div>' +
+      '<div class="field"><label for="bg-note">ملاحظة</label>' +
+        '<textarea class="textarea" id="bg-note" name="note" rows="5" maxlength="4000" placeholder="اكتب اللي فهمته أو اللي عايز تفتكره…">' + esc(it.note || '') + '</textarea></div>' +
+      '<div class="field"><label>صورة</label>' +
+        '<label class="bag-photo-pick" for="bg-photo">' + ic('photo') +
+          '<span id="bg-photo-lbl">' + (it.image_path ? 'تغيير الصورة' : 'صوّر التشجير أو اختار صورة') + '</span></label>' +
+        '<input type="file" id="bg-photo" accept="image/*" class="hidden">' +
+        '<div id="bg-photo-wrap">' + (u ? '<img class="bag-photo-prev" id="bg-photo-prev" src="' + esc(u) + '" alt="">' : '') + '</div>' +
+        '<div class="hint">الصورة بتتصغّر على جهازك الأول، وبعدها بتترفع.</div></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetBagView(item) {
+  const it = item || {};
+  const u = bagUrl(it.image_path);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px">' +
+      '<div class="h2" style="flex:1;min-width:0">' + esc(it.title || '') + '</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إغلاق</button>' +
+    '</div>' +
+    '<div class="item-meta" style="margin-bottom:12px"><span>' + esc(fmtDate(it.item_date)) + '</span>' +
+      '<span class="tag">' + esc(bagPart(it.part).label) + '</span></div>' +
+    (u ? '<img class="bag-hero" src="' + esc(u) + '" alt="">' :
+      '<div class="card-flat" style="text-align:center;color:var(--dim)">' + ic('photo') +
+        '<div class="tiny" style="margin-top:6px">' + (it.image_path ? 'الصورة مش جاهزة دلوقتي — افتح الصفحة والنت شغال.' : 'مفيش صورة على العنصر ده') + '</div></div>') +
+    (it.note ? '<div class="card-flat" style="margin-top:12px"><div class="small" style="line-height:1.95;white-space:pre-wrap">' + esc(it.note) + '</div></div>' : '') +
+    '<div class="stack-sm" style="margin-top:14px">' +
+      '<button class="btn btn-ghost btn-block" data-act="bag-edit" data-id="' + it.id + '">' + ic('edit') + ' تعديل</button>' +
+      '<button class="btn btn-danger btn-block" data-act="bag-ask-delete" data-id="' + it.id + '">' + ic('trash') + ' حذف</button>' +
+    '</div></div></div>';
+}
+
+async function saveBagItem(form) {
+  if (!canWrite()) return;
+  const v = formVals(form);
+  const title = v.g('title');
+  if (!title) { toast('اكتب عنوان', 'bad'); return; }
+  const id = form.dataset.id || '';
+  const part = form.dataset.part || S.bagTab;
+  const file = S.bagFile || null;
+  const row = {
+    part: part,
+    title: title,
+    note: v.g('note') || null,
+    item_date: v.g('item_date') || todayISO()
+  };
+  if (file) {
+    toast('بنرفع الصورة…');
+    const blob = await compressImage(file, 1400, 0.8);
+    row.image_path = await uploadBagImage(blob);
+  }
+  if (id) await db.update('bag_items', 'id=eq.' + id, row);
+  else await db.insert('bag_items', Object.assign({ owner_id: S.profile.id, created_by: S.profile.id }, row));
+  S.bagFile = null;
+  await loadBag();
+  closeSheet(); render(); toast('اتحفظ ✓', 'good');
+}
+
+async function deleteBagItem(id) {
+  if (!canWrite()) return;
+  const it = (S.bag || []).filter(x => x.id === id)[0];
+  await db.remove('bag_items', 'id=eq.' + id);
+  if (it && it.image_path) deleteBagImage(it.image_path);
+  await loadBag();
+  closeSheet(); render(); toast('اتحذف');
+}
+
+/* ===============================================================
+   الإشعارات — تذكيرات توصل على التليفون
+   =============================================================== */
+const VAPID_PUB = 'BI6fE21QKh1jq2loHd65gR8bL349s6CODbuF3z1zpdFj6Wv-gHXQSYc7bUu5Qn3vb9HMuzwyO_bCdkxC-1CQvTU';
+const REM_SUGGEST = [
+  { time: '07:00', title: 'صباح الخير يا أحمد — ابدأ بحاجة صغيرة، والباقي هيمشي' },
+  { time: '14:00', title: 'وقفة صغيرة: مش لازم تكون كامل، لازم تكمّل' },
+  { time: '21:30', title: 'اقفل يومك: حاجة واحدة عملتها النهاردة تستاهل تحمد ربنا عليها' }
+];
+
+function pushSupported() {
+  return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+}
+function b64u(s) {
+  const p = '='.repeat((4 - (s.length % 4)) % 4);
+  const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+function installId() {
+  let v = null;
+  try { v = localStorage.getItem('ahmed.install'); } catch (e) {}
+  if (!v) {
+    v = (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+    try { localStorage.setItem('ahmed.install', v); } catch (e) {}
+  }
+  return v;
+}
+function regSw() {
+  if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+  return navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => null);
+}
+
+function enablePush() {
+  if (!pushSupported()) return Promise.reject(new Error('المتصفح ده مش بيدعم الإشعارات. افتح التطبيق من كروم على أندرويد.'));
+  return regSw().then(reg => {
+    if (!reg) throw new Error('مش قادرين نفعّل الإشعارات هنا.');
+    return Notification.requestPermission().then(perm => {
+      if (perm !== 'granted') throw new Error('المتصفح رفض الإذن. من إعدادات الموقع في كروم اسمح بالإشعارات.');
+      return reg.pushManager.getSubscription().then(sub => sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUB) }));
+    });
+  }).then(sub => {
+    const j = sub.toJSON();
+    return request(REST + 'gh_push_subs?on_conflict=endpoint', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: {
+        endpoint: j.endpoint,
+        install_id: installId(),
+        owner_id: S.profile.id,
+        p256dh: j.keys.p256dh,
+        auth: j.keys.auth,
+        tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo'),
+        ua: navigator.userAgent
+      }
+    }).then(() => true);
+  });
+}
+
+async function loadReminders() {
+  if (!S.profile) { S.reminders = []; return; }
+  S.reminders = await db.select('gh_reminders',
+    'select=id,title,time_of_day,days,enabled&owner_id=eq.' + S.profile.id + '&order=time_of_day.asc') || [];
+}
+
+async function addReminder(title, time) {
+  const t = String(title || '').trim().slice(0, 60);
+  if (!t) { toast('اكتب جملة التذكير', 'bad'); return; }
+  if (!time) { toast('اختار الوقت', 'bad'); return; }
+  await db.insert('gh_reminders', {
+    install_id: installId(), owner_id: S.profile.id, title: t, body: '',
+    time_of_day: (time.length === 5 ? time + ':00' : time), days: [0, 1, 2, 3, 4, 5, 6], enabled: true
+  });
+  await loadReminders(); render(); toast('اتضاف ✓', 'good');
+}
+async function setReminder(id, patch) {
+  await db.update('gh_reminders', 'id=eq.' + id, patch);
+  await loadReminders(); render();
+}
+async function delReminder(id) {
+  await db.remove('gh_reminders', 'id=eq.' + id);
+  await loadReminders(); render(); toast('اتحذف');
+}
+
+function pushCard() {
+  const box = [];
+  box.push('<div class="card">' +
+    '<div class="card-head"><div class="card-title">' + ic('bell') + ' الإشعارات والتذكيرات</div></div>');
+
+  if (!pushSupported()) {
+    box.push('<p class="small muted" style="line-height:1.9">المتصفح ده مش بيدعم الإشعارات. افتح التطبيق من كروم على أندرويد.</p></div>');
+    return box.join('');
+  }
+  const perm = (typeof Notification !== 'undefined') ? Notification.permission : 'default';
+  if (perm === 'denied') {
+    box.push('<p class="small muted" style="line-height:1.9">الإشعارات مقفولة من إعدادات الموقع. في كروم: دوس على 🔒 جنب اللينك ← الإشعارات ← السماح، وبعدها افتح الصفحة تاني.</p></div>');
+    return box.join('');
+  }
+  if (perm !== 'granted') {
+    box.push('<p class="small muted" style="line-height:1.9;margin-bottom:12px">تذكير واحد في اليوم بيفرق. فعّل الإشعارات، والتطبيق هيبعتلك كلمة تشجيع في الوقت اللي تختاره.</p>' +
+      '<button class="btn btn-primary btn-block" data-act="push-enable">' + ic('bell') + ' تشغيل الإشعارات</button></div>');
+    return box.join('');
+  }
+
+  const rems = S.reminders || [];
+  box.push('<p class="tiny dim" style="margin-bottom:4px">الإشعارات مسموحة ✓</p>');
+  box.push(rems.length
+    ? '<div>' + rems.map(r => {
+        const hhmm = String(r.time_of_day || '').slice(0, 5);
+        return '<div class="rem-row">' +
+          '<div class="rem-time">' + esc(hhmm) + '</div>' +
+          '<div style="flex:1;min-width:0"><div class="small">' + esc(r.title || '') + '</div>' +
+            '<div class="tiny dim">' + (r.enabled ? 'شغال' : 'متوقف') + '</div></div>' +
+          '<button class="btn-quiet" data-act="rem-toggle" data-id="' + r.id + '" data-on="' + (r.enabled ? '1' : '0') + '">' + (r.enabled ? 'إيقاف' : 'تشغيل') + '</button>' +
+          '<button class="btn-quiet" data-act="rem-del" data-id="' + r.id + '" style="color:var(--danger)">حذف</button>' +
+        '</div>';
+      }).join('') + '</div>'
+    : '<p class="small muted">مفيش تذكيرات لسه. ضيف واحد من تحت.</p>');
+
+  box.push('<form data-form="reminder" class="stack-sm" style="margin-top:12px">' +
+    '<div class="row" style="gap:8px"><input class="input" name="time" type="time" value="21:00" style="max-width:130px" required>' +
+    '<input class="input" name="title" type="text" maxlength="60" placeholder="اكتب جملة تشجيع قصيرة" style="flex:1;min-width:0" required></div>' +
+    '<button class="btn btn-ghost btn-block btn-sm" type="submit" data-busy>' + ic('plus') + ' ضيف تذكير</button>' +
+  '</form>');
+
+  box.push('<div class="rem-sug">' + REM_SUGGEST.map((s, i) =>
+    '<button data-act="rem-sug" data-i="' + i + '"><b style="direction:ltr;display:inline-block">' + s.time + '</b> — ' + esc(s.title) + '</button>').join('') + '</div>');
+
+  box.push('<p class="tiny dim" style="margin-top:10px;line-height:1.8">التذكير بيوصل في حدود ٥ دقايق من الميعاد. لو التليفون في توفير طاقة ممكن يتأخر، ولو عندك شاومي أو سامسونج اسمح لكروم يشتغل في الخلفية.</p></div>');
+  return box.join('');
+}
 
 /* ---------------------------------------------------------------
    التشغيل
