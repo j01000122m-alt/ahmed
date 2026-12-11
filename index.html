@@ -411,6 +411,12 @@ a{color:var(--green-2);text-decoration:none}
 .p2-dhikr{font-size:15px;line-height:2.15;margin-top:8px;direction:rtl}
 .p2-quran{font-size:16px;line-height:2.4;direction:rtl;text-align:justify}
 .p2-ayah{color:var(--green);font-size:13px}
+
+/* ---------- المرحلة التالتة والرابعة ---------- */
+.p2-skill{display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;padding:10px 6px;border-radius:12px;border:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.02);color:var(--fg);font:inherit;font-size:12px;cursor:pointer;text-align:center;line-height:1.5}
+.p2-skill.is-learning{border-color:rgba(34,197,94,.25);background:rgba(34,197,94,.07)}
+.p2-skill.is-good{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.14)}
+.p2-cv{white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.95;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px;margin-top:10px;direction:rtl;text-align:right;overflow-x:auto}
 </style>
 </head>
 <body>
@@ -849,13 +855,15 @@ async function loadAll() {
   const msgs = await db.select('app_messages', 'select=*&key=eq.welcome');
   S.welcome = (msgs && msgs[0]) || null;
 
-  if (me.role !== 'jana') {
-    try { await loadPhase2(); } catch (e) { S.p2Missing = true; }
-  }
+  try { await loadPhase2(); } catch (e) { S.p2Missing = true; }
+  try { await loadPhase34(); } catch (e) { S.p3Missing = true; }
 
   S.loadedAt = Date.now();
   S.fromCache = false;
   saveCache();
+
+  try { await seedStarterGoals(); } catch (e) {}
+  try { if (!S.nudged) { S.nudged = true; maybeAssistantNudge(); } } catch (e) {}
 }
 
 function hydrateFromCache() {
@@ -1180,11 +1188,18 @@ function viewLoading(msg) {
 const NAV_AHMED = [
   { route: 'home', label: 'الرئيسية', icon: 'home' },
   { route: 'plan', label: 'الخطة', icon: 'target' },
+  { route: 'path', label: 'المسار', icon: 'list' },
   { route: 'deen', label: 'الدين', icon: 'moon' },
-  { route: 'reports', label: 'التقارير', icon: 'chart' },
+  { route: 'reports', label: 'التقارير', icon: 'chart' }
+];
+const NAV_JANA2 = [
+  { route: 'home', label: 'الرئيسية', icon: 'home' },
+  { route: 'shared', label: 'أنا وأحمد', icon: 'heart' },
+  { route: 'surprises', label: 'المفاجآت', icon: 'star' },
   { route: 'settings', label: 'الإعدادات', icon: 'gear' }
 ];
 const PLAN_ROUTES = ['plan', 'goals', 'tasks', 'fitness', 'swim', 'nutrition'];
+const PATH_ROUTES = ['path', 'career', 'project', 'college', 'knowledge', 'growth', 'reading'];
 const NAV_JANA = [
   { route: 'home', label: 'الرئيسية', icon: 'home' },
   { route: 'share', label: 'المشاركة', icon: 'heart' },
@@ -1193,8 +1208,8 @@ const NAV_JANA = [
 
 function allowedRoutes() {
   return S.profile && S.profile.role === 'jana'
-    ? NAV_JANA.map(n => n.route)
-    : NAV_AHMED.map(n => n.route).concat(PLAN_ROUTES);
+    ? NAV_JANA2.map(n => n.route).concat(['share', 'reading'])
+    : NAV_AHMED.map(n => n.route).concat(PLAN_ROUTES).concat(PATH_ROUTES).concat(['shared', 'surprises', 'settings', 'notes', 'weekly']);
 }
 
 function topbar(sub) {
@@ -1213,9 +1228,9 @@ function topbar(sub) {
 }
 
 function navBar(route) {
-  const items = S.profile && S.profile.role === 'jana' ? NAV_JANA : NAV_AHMED;
+  const items = S.profile && S.profile.role === 'jana' ? NAV_JANA2 : NAV_AHMED;
   return '<nav class="nav"><div class="nav-in">' + items.map(n =>
-    '<button class="nav-btn ' + ((route === n.route || (n.route === 'plan' && PLAN_ROUTES.indexOf(route) >= 0)) ? 'is-on' : '') + '" data-act="nav" data-route="' + n.route + '">' +
+    '<button class="nav-btn ' + ((route === n.route || (n.route === 'plan' && PLAN_ROUTES.indexOf(route) >= 0) || (n.route === 'path' && PATH_ROUTES.indexOf(route) >= 0)) ? 'is-on' : '') + '" data-act="nav" data-route="' + n.route + '">' +
       ic(n.icon) + '<span>' + n.label + '</span></button>').join('') + '</div></nav>';
 }
 
@@ -1224,7 +1239,7 @@ function viewShell() {
   const ok = allowedRoutes();
   const route = ok.indexOf(S.route) >= 0 ? S.route : 'home';
   let body = '';
-  if (route === 'home') body = isJana ? viewJanaHome() : viewAhmedHome();
+  if (route === 'home') body = isJana ? viewJanaDashboard() : (isHeavyToday() ? viewHeavyHome() + navExtras() : homeExtras() + viewAhmedHome());
   else if (route === 'goals' || route === 'plan') body = planStrip('goals') + viewGoals();
   else if (route === 'tasks') body = planStrip('tasks') + viewTasks();
   else if (route === 'fitness') body = planStrip('fitness') + viewFitness();
@@ -1232,6 +1247,16 @@ function viewShell() {
   else if (route === 'nutrition') body = planStrip('nutrition') + viewNutrition();
   else if (route === 'deen') body = viewDeen();
   else if (route === 'reports') body = viewReports();
+  else if (route === 'path' || route === 'career') body = pathStrip('career') + viewCareer();
+  else if (route === 'project') body = pathStrip('project') + viewProject();
+  else if (route === 'college') body = pathStrip('college') + viewCollege();
+  else if (route === 'knowledge') body = pathStrip('knowledge') + viewKnowledge();
+  else if (route === 'growth') body = pathStrip('growth') + viewGrowth();
+  else if (route === 'reading') body = pathStrip('reading') + viewReading();
+  else if (route === 'notes') body = viewJournal();
+  else if (route === 'weekly') body = viewWeekly();
+  else if (route === 'shared') body = viewShared();
+  else if (route === 'surprises') body = viewSurprises();
   else if (route === 'settings') body = viewSettings();
   else if (route === 'share') body = viewJanaShare();
   return '<div class="screen has-nav">' + topbar() + body + navBar(route) + '</div>';
@@ -1972,8 +1997,8 @@ function welcomeScreen() {
     '</div>' +
 
     '<div class="stack-sm">' +
-      '<button class="btn btn-primary btn-block" data-act="tour-start">' + ic('arrow') + ' يلا نبدأ</button>' +
-      '<button class="btn-quiet btn-block" data-act="tour-skip" style="text-align:center">تخطي الجولة</button>' +
+      '<button class="btn btn-primary btn-block" data-act="tour-start">' + ic('arrow') + ' ' + (S.profile.tour_done ? 'تمام' : 'يلا نبدأ') + '</button>' +
+      (S.profile.tour_done ? '' : '<button class="btn-quiet btn-block" data-act="tour-skip" style="text-align:center">تخطي الجولة</button>') +
     '</div>' +
   '</div></div>';
 }
@@ -2143,7 +2168,8 @@ async function bootData() {
   render();
   try {
     await loadAll();
-    S.welcomeOpen = !S.profile.welcome_seen_at;
+    // الرسالة بتظهر كل مرة التطبيق يتفتح (مرة واحدة في كل فتحة، مش مع كل تنقّل)
+    S.welcomeOpen = true;
     S.tour = null;
     const r = parseRoute();
     if (r && allowedRoutes().indexOf(r) >= 0) S.route = r;
@@ -2473,13 +2499,13 @@ function exportData() {
 
 async function finishOnboarding() {
   const now = new Date().toISOString();
-  const wasFirst = !S.profile.welcome_seen_at;
+  const changed = !S.profile.tour_done || !S.profile.welcome_seen_at;
   S.welcomeOpen = false;
   S.tour = null;
   S.profile.welcome_seen_at = S.profile.welcome_seen_at || now;
   S.profile.tour_done = true;
   render();
-  if (wasFirst && navigator.onLine) {
+  if (changed && navigator.onLine) {
     try {
       const out = await db.update('profiles', 'id=eq.' + S.profile.id,
         { welcome_seen_at: S.profile.welcome_seen_at, tour_done: true });
@@ -2571,7 +2597,10 @@ const ACTIONS = {
   'show-welcome': () => { S.welcomeOpen = true; S.tour = null; render(); },
   'edit-welcome': () => openSheet(sheetWelcomeEditor()),
 
-  'tour-start': () => { S.welcomeOpen = false; S.tour = 0; render(); },
+  'tour-start': () => {
+    if (S.profile.tour_done) { finishOnboarding(); return; }
+    S.welcomeOpen = false; S.tour = 0; render();
+  },
   'tour-next': () => {
     const steps = TOUR[S.profile.role === 'jana' ? 'jana' : 'ahmed'];
     if ((S.tour || 0) + 1 >= steps.length) finishOnboarding();
@@ -3561,7 +3590,7 @@ function viewNutrition() {
             '<div class="p2-stat"><div class="p2-stat-v">' + t.carbs + 'ج</div><div class="p2-stat-k">كارب</div></div>' +
             '<div class="p2-stat"><div class="p2-stat-v">' + t.fat + 'ج</div><div class="p2-stat-k">دهون</div></div>' +
           '</div>' +
-          '<div class="tiny dim" style="margin-top:10px">محسوبة بمعادلة Mifflin-St Jeor من وزنك (' + t.kg + ' كجم) وطولك (' + t.h + ' سم) وسنك (' + t.age + ') ومستوى نشاطك. احتياجك التقديري ' + t.tdee + ' سعر حراري، وهدفك ' + FGOAL_LABEL[goalKey] + '. الأرقام تقديرية ومش وصفة طبية.</div>' +
+          '<div class="tiny dim" style="margin-top:10px">محسوبة بمعادلة Mifflin-St Jeor من وزنك (' + t.kg + ' كجم) وطولك (' + t.h + ' سم) وسنك (' + t.age + ') ومستوى نشاطك. احتياجك التقديري ' + t.tdee + ' سعر، وهدفك ' + FGOAL_LABEL[goalKey] + '. الأرقام تقديرية ومش وصفة طبية.</div>' +
         '</div>') +
 
     '<div class="card">' +
@@ -3573,7 +3602,7 @@ function viewNutrition() {
             '<div class="tiny dim">' + MEAL_LABEL[m.slot] + (m.kcal ? ' · ' + m.kcal + ' سعر' : '') +
             (m.protein_g ? ' · بروتين ' + m.protein_g + 'ج' : '') + '</div></div>' +
             '<button class="btn-quiet" data-act="meal-del-ask" data-id="' + m.id + '">حذف</button></div>').join('') + '</div>' +
-            '<div class="p2-tot tiny dim">المجموع: ' + tot.kcal + ' كالوري · بروتين ' + tot.protein + 'ج · كارب ' + tot.carbs + 'ج · دهون ' + tot.fat + 'ج' +
+            '<div class="p2-tot tiny dim">المجموع: ' + tot.kcal + ' سعر · بروتين ' + tot.protein + 'ج · كارب ' + tot.carbs + 'ج · دهون ' + tot.fat + 'ج' +
             (t.missing ? '' : ' — من هدف ' + t.kcal + ' سعر') + '</div>'
         : '<div class="tiny dim" style="margin-top:8px">لسه مفيش وجبات مسجلة النهاردة. سجّل اللي أكلته فعلاً، مش اللي ناوي تأكله.</div>') +
     '</div>' +
@@ -3955,7 +3984,7 @@ function viewReports() {
 
     (d.meals.length ? '<div class="card"><div class="card-title">' + ic('apple') + ' أكل مسجل</div>' +
       '<div class="tiny dim" style="margin-top:6px">' + d.meals.length + ' وجبة مسجلة' +
-      (d.meals.filter(m => m.kcal).length ? ' · متوسط ' + Math.round(d.meals.reduce((a, m) => a + (Number(m.kcal) || 0), 0) / d.meals.filter(m => m.kcal).length) + ' كالوري للوجبة' : ' · مفيش سعرات مسجلة') +
+      (d.meals.filter(m => m.kcal).length ? ' · متوسط ' + Math.round(d.meals.reduce((a, m) => a + (Number(m.kcal) || 0), 0) / d.meals.filter(m => m.kcal).length) + ' سعر للوجبة' : ' · مفيش سعرات مسجلة') +
       '</div></div>' : '') +
 
     (d.worship.length ? '<div class="card"><div class="card-title">' + ic('sparkle') + ' عبادات مسجلة</div>' +
@@ -4143,6 +4172,2606 @@ async function handleWorshipSave(form) {
   await loadPhase2(); closeSheet(); render(); toast('اتسجل ✓');
 }
 P2_FORMS.worship = handleWorshipSave;
+
+
+/* ---------- شريط المسار ---------- */
+function pathStrip(active) {
+  const tabs = [['career', 'المهني'], ['project', 'المشروع'], ['college', 'الكلية'],
+    ['knowledge', 'المعرفة'], ['growth', 'التطوير'], ['reading', 'القراءة']];
+  return '<div class="seg p2-seg">' + tabs.map(t =>
+    '<button class="' + (active === t[0] ? 'is-on' : '') + '" data-act="nav" data-route="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+}
+
+function navExtras() {
+  return '<div class="row-between" style="margin-bottom:12px">' +
+    '<button class="btn btn-ghost btn-sm" data-act="heavy-toggle">رجّع اليوم عادي</button>' +
+    '<button class="btn btn-ghost btn-sm" data-act="assistant-open">' + ic('sparkle') + ' المساعد</button></div>';
+}
+
+
+/* =====================================================================
+   المرحلة التالتة — المسار المهني، المشروع، الكلية، المعرفة، التطوير،
+   القراءة. كل حاجة هنا بتتسجل بإيده، والأرقام كلها تقديرية ومكتوب إنها
+   كده، ومفيش فرصة عمل أو شهادة أو رقم بنخترعه.
+   ===================================================================== */
+
+const CAREER_SUGGESTIONS = [
+  { title: 'شهادة الإنقاذ المائي', why: 'أساس شغلك كمدرّب سباحة، وبتطلب تدريب عملي تحت إشراف.', where: 'الاتحاد المصري للسباحة، أو الهلال الأحمر المصري لمسار الإنقاذ والإسعافات الأولية.' },
+  { title: 'دورة الإسعافات الأولية و CPR', why: 'شرط عملي في معظم المراكز، وبتفرق في المقابلة.', where: 'الهلال الأحمر المصري ومراكز التدريب المعتمدة من وزارة الصحة.' },
+  { title: 'شهادة تدريب سباحة (مستوى 1)', why: 'بتخليك مدرّب معتمد مش بس سبّاح شاطر.', where: 'الاتحاد المصري للسباحة — اسأل عن دورات المدربين ومواعيدها.' },
+  { title: 'تجديد شهادة الحجامة والتدليك', why: 'المراكز بتسأل عن شهادة سارية ومطابقة للضوابط.', where: 'الجهة اللي أصدرت شهادتك، ووزارة الصحة للضوابط الحالية.' },
+  { title: 'مهارات البيع وخدمة العملاء', why: 'أول شغل في مركز بيعتمد على إنك تقنع الناس وتتعامل معاهم.', where: 'كورسات قصيرة أونلاين أو تدريب داخل المركز نفسه.' },
+  { title: 'الإدارة المالية للمشروعات الصغيرة', why: 'محتاجها لما تبدأ الأكاديمية وتحسب تكاليف وأرباح.', where: 'جهات تطوير المشروعات الصغيرة، وكورسات محاسبة أساسية.' }
+];
+
+const INTERVIEW_QUESTIONS = [
+  { key: 'q1', q: 'احكيلي عن نفسك في دقيقة.' },
+  { key: 'q2', q: 'إيه اللي خلاك تختار المجال ده؟' },
+  { key: 'q3', q: 'إيه أقرب موقف لعميل اتعاملت معاه باحتراف؟' },
+  { key: 'q4', q: 'إزاي بتتعامل مع عميل عنده حالة صحية معينة؟' },
+  { key: 'q5', q: 'إيه حدود شغلك كمدرّب؟ وإمتى بتحوّل الحالة لدكتور؟' },
+  { key: 'q6', q: 'إزاي بتحافظ على نظافة وتعقيم المكان والأدوات؟' },
+  { key: 'q7', q: 'إيه اللي هتعمله لو عميل اشتكى من خدمة؟' },
+  { key: 'q8', q: 'إزاي بتنظم وقتك بين الشغل والدراسة؟' },
+  { key: 'q9', q: 'إيه خطتك في السنتين الجايين؟' },
+  { key: 'q10', q: 'عندك أسئلة ليّ؟' }
+];
+
+const PROJECT_STAGES = [
+  'تحديد فكرة المشروع والخدمات المقدمة',
+  'دراسة السوق والعملاء المستهدفين',
+  'دراسة المنافسين',
+  'تحديد الموقع المناسب',
+  'دراسة احتياجات المكان والتجهيزات',
+  'حساب رأس المال المطلوب',
+  'حساب التكاليف الثابتة والمتغيرة',
+  'تقدير الإيرادات والأرباح المحتملة',
+  'حساب نقطة التعادل',
+  'دراسة التراخيص والمتطلبات القانونية',
+  'وضع خطة التسويق',
+  'تحديد العمالة المطلوبة',
+  'اختيار مدير أو مسؤول موثوق',
+  'إعداد نظام التشغيل والإدارة',
+  'متابعة الأداء والتوسع مستقبلًا'
+];
+
+const STAGE_HINTS = [
+  'اكتب الخدمات اللي هتقدمها فعلًا ومين العميل.',
+  'مين هيدفع؟ عمري إيه؟ ساكن فين؟ إمتى بيسبح؟',
+  'مين المنافسين في نفس المنطقة وإيه اللي هيميزك.',
+  'قرب من بيتك أو من مكان شغلك، وتأكد من الوصول والمواصلات.',
+  'حوض سباحة، غرف تغيير، مكتب، مخزن، أمان.',
+  'كل جنيه هتحتاجه قبل أول دخل — من غير ما تنسى احتياطي.',
+  'إيجار ورواتب ومرافق (ثابتة)، مية وكهربا وإعلانات (متغيرة).',
+  'افترض سعر الحصة وعدد الحصص، وشوف الرقم بيطلع كام — ده تقدير مش وعد.',
+  'عدد الحصص اللي لازم تبيعها عشان تغطي التكاليف كلها.',
+  'رخصة، سجل تجاري، تأمين، شروط صحية — اسأل الجهة المختصة بنفسك.',
+  'مين جمهورك؟ وإيه أول 3 حاجات هتعملها عشان يجوا.',
+  'مدرّبين، استقبال، نظافة — وكل واحد مسؤول عن إيه.',
+  'شخص موثوق يمسك الإدارة لو انت دخلت الكلية أو الشرطة.',
+  'دفتر حجز، مواعيد، تحصيل، متابعة عملاء، وشكاوى.',
+  'أرقام الشهر، إيه اللي ماشي وإيه اللي محتاج تغيير.'
+];
+
+const COST_CATEGORIES = {
+  capital: ['تجهيز حوض/مكان', 'أدوات إنقاذ', 'أدوات سباحة', 'أثاث ومكتب', 'لافتة وتشطيب', 'معدات إدارية'],
+  fixed: ['إيجار', 'رواتب', 'كهربا ومية (ثابت)', 'إنترنت وتليفون', 'تأمين وتراخيص', 'صيانة دورية'],
+  variable: ['إعلانات', 'مستلزمات نظافة', 'عمولات', 'مواصلات', 'مصاريف طوارئ']
+};
+
+const KNOWLEDGE_TOPICS = [
+  { key: 'anatomy', title: 'التشريح — Anatomy', lessons: ['مصطلحات الاتجاهات والمستويات', 'الجهاز العضلي الهيكلي', 'المفاصل وأنواعها', 'الأعصاب والأوعية الرئيسية'], quiz: [['إيه العضلة اللي بتثني الكوع؟', 'العضلة ذات الرأسين (Biceps)'], ['كام عظمة في جسم الإنسان البالغ؟', '206 عظمة']] },
+  { key: 'physiology', title: 'فسيولوجيا الجسم', lessons: ['القلب والدورة الدموية', 'التنفس وتبادل الغازات', 'التمثيل الغذائي والطاقة', 'تنظيم حرارة الجسم في الماء'], quiz: [['إيه الغاز اللي بيخرج مع الزفير بنسبة أكبر؟', 'ثاني أكسيد الكربون'], ['إيه العضلة الأساسية في التنفس؟', 'الحجاب الحاجز']] },
+  { key: 'muscles', title: 'العضلات والمفاصل', lessons: ['أنواع الانقباض العضلي', 'مدى الحركة الطبيعي للمفاصل', 'الموازنات العضلية', 'الإطالة والتقصير'], quiz: [['إيه نوع الانقباض اللي العضلة بتقصر فيه؟', 'الانقباض التقاربي (Concentric)'], ['إيه اللي بيحمي المفصل من الاحتكاك؟', 'الغضروف']] },
+  { key: 'biomech', title: 'الميكانيكا الحيوية', lessons: ['الروافع في الجسم', 'مركز الثقل والاتزان', 'القوة والسرعة في السباحة', 'الوقاية من الأحمال الخاطئة'], quiz: [['إيه اللي بيقلل مقاومة الماء في السباحة؟', 'انتظام الجسم على خط واحد (Streamline)'], ['إيه اللي بيزيد في الحركة لما الرافعة أطول؟', 'العزم (Torque)']] },
+  { key: 'training', title: 'علم التدريب الرياضي', lessons: ['مبادئ الحمل والراحة', 'الحجم والشدة والتكرار', 'الدورات الأسبوعية', 'التقدم الآمن'], quiz: [['إيه اللي بيحصل لو زودت الحمل بسرعة؟', 'زيادة خطر الإصابة والإجهاد'], ['إيه أهم مبدأ في التقدم؟', 'الزيادة التدريجية']] },
+  { key: 'fitness', title: 'اللياقة البدنية', lessons: ['مكونات اللياقة', 'الكارديو والتحمل', 'القوة والمرونة', 'قياس اللياقة'], quiz: [['إيه مكوّن اللياقة المرتبط بقدرة القلب والرئة؟', 'التحمل القلبي التنفسي'], ['المرونة بتتحسن بأيه؟', 'الإطالة المنتظمة']] },
+  { key: 'nutrition', title: 'التغذية الرياضية', lessons: ['الطاقة والماكروز', 'البروتين واحتياج الرياضي', 'المية والأملاح', 'قبل وبعد التمرين'], quiz: [['إيه أهم حاجة تشربها قبل التمرين؟', 'مية كفاية'], ['البروتين بيساعد في إيه أساسًا؟', 'بناء وإصلاح الأنسجة']] },
+  { key: 'recovery', title: 'الاستشفاء والتعافي', lessons: ['النوم وأثره', 'أيام الراحة', 'الإجهاد المتراكم', 'علامات الحاجة للتوقف'], quiz: [['إيه أهم عامل في التعافي؟', 'النوم الكافي'], ['إيه علامة إنك محتاج راحة؟', 'ألم مستمر أو هبوط في الأداء']] },
+  { key: 'injury', title: 'الإصابات الرياضية والوقاية', lessons: ['أنواع الإصابات الشائعة', 'التسخين والتبريد', 'الإسعاف الأولى (RICE)', 'إمتى تروح لدكتور'], quiz: [['إيه أول حاجة تعملها في إصابة حادة؟', 'راحة وثلج وضغط ورفع (RICE) والتوجه للطبيب'], ['التسخين بيعمل إيه؟', 'بيقلل خطر الإصابة وبيجهز الجسم']] },
+  { key: 'firstaid', title: 'الإسعافات الأولية', lessons: ['تقييم الموقف والأمان', 'الإنعاش القلبي الرئوي CPR', 'الغرق والنزيف', 'طلب المساعدة والإبلاغ'], quiz: [['إيه أول حاجة تعملها قبل ما تساعد مصاب؟', 'تأكد إن المكان آمن'], ['CPR بيبدأ بأيه عند البالغ؟', 'ضغطات الصدر']] },
+  { key: 'rescue', title: 'الإنقاذ المائي', lessons: ['أنواع الغرق وعلاماته', 'الإنقاذ من الحيط', 'الرمي والسحب', 'تنظيم عملية الإنقاذ'], quiz: [['إيه أسلم طريقة إنقاذ لشخص قريب من الحيط؟', 'الإنقاذ بأداة من الحيط (Reach)'], ['ليه بنسبح بنوع إنقاذ مخصص؟', 'عشان نقدر نشيل المصاب ونحافظ على طاقتنا']] },
+  { key: 'teaching', title: 'تعليم السباحة والتدريب عليها', lessons: ['مراحل تعلم المهارة', 'الخوف من الماء والتعامل معاه', 'تقسيم الحصة', 'تقييم المتدرب بأمان'], quiz: [['إيه أول خطوة في تعليم مبتدئ خايف من الماء؟', 'الألفة مع الماء والتنفس'], ['الحصة الكويسة بتتقسم إزاي؟', 'تسخين، تعلم مهارة، تطبيق، تهدئة']] }
+];
+
+const KNOWLEDGE_SOURCES = [
+  { title: 'OpenStax — Anatomy & Physiology (مرجع جامعي مفتوح)', url: 'https://openstax.org/details/books/anatomy-and-physiology-2e' },
+  { title: 'American College of Sports Medicine (ACSM) — مصادر وإرشادات', url: 'https://www.acsm.org/education-resources' },
+  { title: 'منظمة الصحة العالمية — النشاط البدني', url: 'https://www.who.int/news-room/fact-sheets/detail/physical-activity' },
+  { title: 'Khan Academy — Human anatomy and physiology', url: 'https://www.khanacademy.org/science/health-and-medicine' }
+];
+
+const GROWTH_SKILLS = [
+  ['confidence', 'الثقة بالنفس'], ['comm', 'التواصل الفعال'], ['lead', 'القيادة'],
+  ['resp', 'تحمل المسؤولية'], ['time', 'إدارة الوقت'], ['disc', 'الانضباط'],
+  ['eq', 'الذكاء العاطفي'], ['neg', 'التفاوض'], ['decide', 'اتخاذ القرارات'],
+  ['solve', 'حل المشكلات'], ['critical', 'التفكير النقدي'], ['people', 'التعامل مع الآخرين'],
+  ['learn', 'مهارات التعلم']
+];
+
+const DRILLS = [
+  ['d1', 'كلّم حد غريب عن حاجة بسيطة النهاردة (طلب مساعدة أو سؤال).', 'comm'],
+  ['d2', 'اكتب قرار واحد محتار فيه: الخيارين، ومخاطر كل واحد، وقرر بجملة.', 'decide'],
+  ['d3', 'خطّط بكرة في 5 دقايق: 3 حاجات بس، بالترتيب.', 'time'],
+  ['d4', 'قول «لأ» على طلب صغير مش مناسب ليك، بأدب ومن غير تبرير طويل.', 'confidence'],
+  ['d5', 'اسأل زميل سؤال مفتوح واسمع من غير ما تقاطع دقيقة كاملة.', 'people'],
+  ['d6', 'خد موقف حصل النهاردة واكتب: إيه الحقيقة، وإيه اللي فسرته أنا؟', 'critical'],
+  ['d7', 'لو حصل خلاف، اكتب اللي الطرف التاني عايزه قبل ما تكتب اللي انت عايزه.', 'eq'],
+  ['d8', 'اشرح مهارة من شغلك لحد في دقيقتين.', 'learn'],
+  ['d9', 'قسّم مهمة كبيرة لـ 5 خطوات صغيرة وابدأ أول واحدة النهاردة.', 'solve'],
+  ['d10', 'خد مسؤولية حاجة صغيرة في البيت أو الشغل من غير ما حد يطلب.', 'resp'],
+  ['d11', 'في نقاش، اسأل «إيه اللي هيخليك تغير رأيك؟»', 'neg'],
+  ['d12', 'قيّم يومك من 10 واكتب سبب واحد للرقم.', 'learn']
+];
+
+const GROWTH_SUGGESTIONS = [
+  { kind: 'كتاب', title: 'العادات الذرية — جيمس كلير', note: 'عن بناء عادات صغيرة بتكبر لوحدها.' },
+  { kind: 'كتاب', title: 'كيف تكسب الأصدقاء وتؤثر في الناس — ديل كارنيجي', note: 'أساسيات التعامل مع الناس، قديم بس لسه شغال.' },
+  { kind: 'كتاب', title: 'التفكير السريع والبطيء — دانيال كانيمان', note: 'تفكير نقدي وأخطاء الحكم. تقيل شوية، خده بالتدريج.' },
+  { kind: 'بودكاست', title: 'فنجان', note: 'حلقات قصيرة عن مهارات وحياة يومية بالعربي.' },
+  { kind: 'بودكاست', title: 'Huberman Lab', note: 'علمي عن النوم والتركيز والتدريب. إنجليزي.' },
+  { kind: 'محاضرة', title: 'محاضرات TED عن التواصل والقيادة', note: 'قصيرة وعملية، وكل واحدة بتديك فكرة تنفذها.' }
+];
+
+/* ---------- حالة المرحلة التالتة ---------- */
+Object.assign(S, {
+  career: null, certs: [], exps: [], centres: [], apps: [], iview: [],
+  stages: [], ptasks: [], costs: [], rev: null, alts: [], decs: [], staff: [],
+  kprog: [], knotes: [], quizzes: [], gskills: [], challenges: [], drills: [],
+  ach: [], cgoal: null, citems: [], books: [], rlogs: [],
+  asst: null, aslog: [], shared: [], surprises: [], heavy: [],
+  p3Missing: false, careerTab: 'profile', projTab: 'stages', kTopic: null, kLevel: 'basic',
+  dashTab: 'today', sharedKind: 'all', quizRun: null, journal: [], journalQuery: '', sharedChallenges: [], scDone: [], scEnsured: false, couple: null, lectureLogs: [], moods: [], weekly: []
+});
+
+async function loadPhase34() {
+  const s = safeSelect;
+  const [career, certs, exps, centres, apps, iview, stages, ptasks, costs, rev, alts, decs, staff,
+    kprog, knotes, quizzes, gskills, challenges, drills, ach, cgoal, citems, books, rlogs,
+    asst, aslog, shared, surprises] = await Promise.all([
+    s('career_profile', 'select=*&limit=1'),
+    s('certificates', 'select=*&order=issued_on.desc.nullslast'),
+    s('experiences', 'select=*&order=started_on.desc.nullslast'),
+    s('target_centres', 'select=*&order=created_at.desc'),
+    s('applications', 'select=*&order=created_at.desc'),
+    s('interview_notes', 'select=*'),
+    s('project_stages', 'select=*&order=n.asc'),
+    s('project_tasks', 'select=*&order=created_at.asc'),
+    s('cost_items', 'select=*&order=created_at.asc'),
+    s('revenue_inputs', 'select=*&limit=1'),
+    s('alternatives', 'select=*&order=created_at.desc'),
+    s('decisions', 'select=*&order=decided_on.desc'),
+    s('staff', 'select=*&order=created_at.desc'),
+    s('knowledge_progress', 'select=*'),
+    s('knowledge_notes', 'select=*'),
+    s('quiz_results', 'select=*&order=taken_at.desc&limit=60'),
+    s('growth_skills', 'select=*'),
+    s('challenges', 'select=*&order=week_start.desc&limit=30'),
+    s('drill_logs', 'select=*&order=done_on.desc&limit=60'),
+    s('achievements', 'select=*&order=achieved_on.desc&limit=60'),
+    s('college_goal', 'select=*&limit=1'),
+    s('college_items', 'select=*&order=at.asc.nullslast'),
+    s('books', 'select=*&order=created_at.desc'),
+    s('reading_logs', 'select=*&order=log_date.desc&limit=120'),
+    s('assistant_settings', 'select=*&limit=1'),
+    s('assistant_log', 'select=*&order=created_at.desc&limit=30'),
+    s('shared_items', 'select=*&order=at.desc&limit=120'),
+    s('surprises', 'select=*&order=created_at.desc&limit=60')
+  ]);
+  const heavy = await s('heavy_days', 'select=*&order=day.desc&limit=40');
+  S.heavy = heavy;
+  Object.assign(S, { career: career[0] || null, certs, exps, centres, apps, iview,
+    stages, ptasks, costs, rev: rev[0] || null, alts, decs, staff, kprog, knotes, quizzes,
+    gskills, challenges, drills, ach, cgoal: cgoal[0] || null, citems, books, rlogs,
+    asst: asst[0] || null, aslog, shared, surprises });
+  S.p3Missing = S.p2Missing;
+  S.journal = await safeSelect('journal', 'select=*&order=created_at.desc&limit=300');
+  S.sharedChallenges = await safeSelect('shared_challenges', 'select=*&order=week_start.desc&limit=12');
+  S.scDone = await safeSelect('shared_challenge_done', 'select=*&limit=300');
+  S.couple = (await safeSelect('couple_settings', 'select=*&limit=1'))[0] || null;
+  S.lectureLogs = await safeSelect('lecture_logs', 'select=*&order=week_start.desc&limit=12');
+  S.moods = await safeSelect('mood_logs', 'select=*&order=log_date.desc&limit=20');
+  S.weekly = await safeSelect('weekly_reflections', 'select=*&order=week_start.desc&limit=60');
+  try { await ensureWeeklyChallenge(); } catch (e) {}
+}
+
+/* ---------- المسار المهني ---------- */
+function certExpiring(c) {
+  if (!c.expires_on) return null;
+  return daysFromToday(c.expires_on);
+}
+function cvText() {
+  const p = S.profile || {}, c = S.career || {};
+  const lines = [];
+  lines.push((p.display_name || '') + (c.headline ? ' — ' + c.headline : ''));
+  if (c.phone) lines.push('تليفون: ' + c.phone);
+  if (c.city) lines.push('المدينة: ' + c.city);
+  if (c.links) lines.push(c.links);
+  if (c.summary) { lines.push(''); lines.push('نبذة: ' + c.summary); }
+  if (S.certs.length) {
+    lines.push(''); lines.push('الشهادات:');
+    S.certs.forEach(x => lines.push('• ' + x.title + (x.issuer ? ' — ' + x.issuer : '') + (x.issued_on ? ' (' + fmtDateShort(x.issued_on) + ')' : '')));
+  }
+  if (S.exps.length) {
+    lines.push(''); lines.push('الخبرة:');
+    S.exps.forEach(x => lines.push('• ' + x.role + (x.org ? ' — ' + x.org : '') + (x.started_on ? ' (' + fmtDateShort(x.started_on) + (x.ended_on ? ' – ' + fmtDateShort(x.ended_on) : ' حتى الآن') + ')' : '') + (x.description ? '\n  ' + x.description : '')));
+  }
+  const good = S.gskills.filter(g => g.status === 'good');
+  if (good.length) {
+    lines.push(''); lines.push('مهارات:');
+    lines.push('• ' + good.map(g => (GROWTH_SKILLS.filter(x => x[0] === g.skill_key)[0] || [0, g.skill_key])[1]).join('، '));
+  }
+  return lines.join('\n');
+}
+
+function viewCareer() {
+  const c = S.career || {};
+  const tab = S.careerTab;
+  const tabs = [['profile', 'الملف'], ['certs', 'الشهادات'], ['exp', 'الخبرة'], ['jobs', 'الفرص'], ['cv', 'السيرة']];
+  const body =
+    tab === 'profile' ? careerProfileBody() :
+    tab === 'certs' ? careerCertsBody() :
+    tab === 'exp' ? careerExpBody() :
+    tab === 'jobs' ? careerJobsBody() : careerCvBody();
+  return p2Header('المسار المهني', 'user') +
+    '<div class="seg p2-seg">' + tabs.map(t => '<button class="' + (tab === t[0] ? 'is-on' : '') + '" data-act="career-tab" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
+    body + p2Note();
+}
+
+function careerProfileBody() {
+  const c = S.career || {};
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('user') + ' الملف المهني</div>' +
+    '<button class="btn-quiet" data-act="career-edit">تعديل</button></div>' +
+    (c.headline ? '<div class="h3" style="margin-top:8px">' + esc(c.headline) + '</div>' : '<div class="tiny dim" style="margin-top:8px">لسه مفيش عنوان مهني. اكتب جملة واحدة تقول انت مين.</div>') +
+    (c.summary ? '<p class="small muted" style="line-height:1.9;margin-top:8px">' + esc(c.summary) + '</p>' : '') +
+    (c.city || c.phone ? '<div class="tiny dim" style="margin-top:8px">' + [c.city, c.phone].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
+  '</div>' +
+
+  '<div class="card"><div class="card-title">' + ic('star') + ' مهارات وشهادات تفيدك</div>' +
+    '<div class="tiny dim" style="margin-top:6px">أفكار حقيقية لمجال شغلك. المواعيد والأسعار بتتغير — أكدها من الجهة نفسها قبل ما تدفع أي حاجة.</div>' +
+    '<div class="p2-list" style="margin-top:8px">' + CAREER_SUGGESTIONS.map(s =>
+      '<div class="p2-li" style="align-items:flex-start"><div><div class="p2-ex">' + esc(s.title) + '</div>' +
+      '<div class="tiny dim" style="margin-top:2px">' + esc(s.why) + '</div>' +
+      '<div class="tiny dim" style="margin-top:2px">الجهة: ' + esc(s.where) + '</div></div></div>').join('') + '</div>' +
+  '</div>' +
+
+  '<div class="card card-flat"><div class="card-title">' + ic('alert') + ' حدود مهمة</div>' +
+    '<p class="small muted" style="line-height:1.9;margin-top:6px">شغلك محصور في نطاق شهاداتك: التدليك والحجامة بالضوابط المعتمدة، والسباحة والإنقاذ بعد الشهادة. مفيش حاجة في التطبيق بتشجعك تمارس أي إجراء طبي أو علاجي خارج تأهيلك، ولا تشخّص حالة. لو حد عنده حالة صحية، التحويل لدكتور.</p></div>';
+}
+
+function careerCertsBody() {
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('list') + ' الشهادات والمؤهلات</div>' +
+    '<button class="btn-quiet" data-act="cert-new">' + ic('plus') + ' ضيف</button></div>' +
+    (S.certs.length ? '<div class="p2-list" style="margin-top:8px">' + S.certs.map(x => {
+      const dl = certExpiring(x);
+      return '<div class="p2-li"><div><div class="p2-ex">' + esc(x.title) + '</div>' +
+        '<div class="tiny dim">' + [x.issuer, x.issued_on ? fmtDateShort(x.issued_on) : null].filter(Boolean).map(esc).join(' · ') + '</div>' +
+        (x.expires_on ? '<div class="tiny ' + (dl !== null && dl < 60 ? 'danger' : 'dim') + '">تنتهي: ' + fmtDateShort(x.expires_on) + (dl !== null && dl < 60 && dl >= 0 ? ' — فاضل ' + dl + ' يوم' : '') + '</div>' : '') +
+        '</div><button class="btn-quiet" data-act="cert-del-ask" data-id="' + x.id + '">حذف</button></div>';
+    }).join('') + '</div>' : '<div class="tiny dim" style="margin-top:8px">ضيف شهاداتك (التدليك، الحجامة، الإنقاذ، الإسعافات) بتاريخ الإصدار والجهة. دي اللي هتتبني عليها سيرتك وملفك.</div>') +
+  '</div>';
+}
+
+function careerExpBody() {
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('list') + ' الخبرات</div>' +
+    '<button class="btn-quiet" data-act="exp-new">' + ic('plus') + ' ضيف</button></div>' +
+    (S.exps.length ? '<div class="p2-list" style="margin-top:8px">' + S.exps.map(x =>
+      '<div class="p2-li"><div><div class="p2-ex">' + esc(x.role) + (x.org ? ' — ' + esc(x.org) : '') + '</div>' +
+      '<div class="tiny dim">' + (x.started_on ? fmtDateShort(x.started_on) + ' – ' + (x.ended_on ? fmtDateShort(x.ended_on) : 'حتى الآن') : '') + '</div>' +
+      (x.description ? '<div class="tiny dim" style="margin-top:2px">' + esc(x.description) + '</div>' : '') +
+      '</div><button class="btn-quiet" data-act="exp-del-ask" data-id="' + x.id + '">حذف</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">أي شغل حقيقي عملته، حتى لو مش رسمي: مساعدة في مركز، تدريب أصدقاء، عمل تطوعي.</div>') +
+  '</div>' +
+  '<div class="card"><div class="card-title">' + ic('user') + ' أسئلة المقابلة</div>' +
+    '<div class="tiny dim" style="margin-top:6px">اكتب إجابتك لكل سؤال بالكلام اللي هتقوله فعلًا. اللي مكتوب بإيدك هو اللي هيتقال.</div>' +
+    '<div class="p2-list" style="margin-top:8px">' + INTERVIEW_QUESTIONS.map(q => {
+      const a = S.iview.filter(x => x.question_key === q.key)[0];
+      return '<button class="p2-li p2-li-tap" data-act="iview-edit" data-k="' + q.key + '">' +
+        '<div><div class="p2-ex" style="font-weight:500">' + esc(q.q) + '</div>' +
+        '<div class="tiny ' + (a && a.answer ? 'dim' : 'dim') + '">' + (a && a.answer ? esc(a.answer.slice(0, 60)) + (a.answer.length > 60 ? '…' : '') : 'لسه مفيش إجابة') + '</div></div>' +
+        '<span class="tag">' + (a && a.answer ? 'اتجهزت' : 'اكتب') + '</span></button>';
+    }).join('') + '</div></div>';
+}
+
+function careerJobsBody() {
+  const st = { preparing: 'بتحضر', sent: 'اتبعت', interview: 'مقابلة', offer: 'عرض', rejected: 'مرفوض', closed: 'مقفول' };
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('target') + ' مراكز مهتم بيها</div>' +
+    '<button class="btn-quiet" data-act="centre-new">' + ic('plus') + ' ضيف</button></div>' +
+    (S.centres.length ? '<div class="p2-list" style="margin-top:8px">' + S.centres.map(x =>
+      '<div class="p2-li"><div><div class="p2-ex">' + esc(x.name) + '</div>' +
+      '<div class="tiny dim">' + [x.area, x.phone].filter(Boolean).map(esc).join(' · ') + '</div>' +
+      '<div class="tiny dim">' + (x.source_url ? 'المصدر: ' + esc(x.source_url) : 'مفيش مصدر مسجل') + (x.checked_on ? ' · اتأكدت ' + fmtDateShort(x.checked_on) : '') + '</div>' +
+      '</div><button class="btn-quiet" data-act="centre-del-ask" data-id="' + x.id + '">حذف</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">ضيف المراكز اللي عايز تشتغل فيها، ومعاها مصدر المعلومة (لينك إعلان أو صفحة المركز) وتاريخ ما اتأكدت منها. مفيش مركز بنضيفه من عندنا.</div>') +
+  '</div>' +
+
+  '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('check') + ' الطلبات</div>' +
+    '<button class="btn-quiet" data-act="app-new">' + ic('plus') + ' ضيف</button></div>' +
+    (S.apps.length ? '<div class="p2-list" style="margin-top:8px">' + S.apps.map(x =>
+      '<div class="p2-li"><div><div class="p2-ex">' + esc(x.centre_name) + (x.role ? ' — ' + esc(x.role) : '') + '</div>' +
+      '<div class="tiny dim">' + (x.applied_on ? 'اتبعت ' + fmtDateShort(x.applied_on) : 'لسه متبعتش') + (x.next_step ? ' · ' + esc(x.next_step) : '') + '</div></div>' +
+      '<button class="tag ' + (x.status === 'offer' ? 'tag-green' : (x.status === 'rejected' ? 'tag-danger' : '')) + '" data-act="app-cycle" data-id="' + x.id + '">' + st[x.status] + '</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">كل طلب بتقدم عليه بتسجله هنا: المركز، التاريخ، وحالة الطلب. اضغط على الحالة عشان تغيرها.</div>') +
+  '</div>';
+}
+
+function careerCvBody() {
+  const txt = cvText();
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('list') + ' سيرتك الذاتية</div>' +
+    '<button class="btn-quiet" data-act="cv-copy">انسخ</button></div>' +
+    '<div class="tiny dim" style="margin-top:6px">بتتجمّع من ملفك وشهاداتك وخبراتك ومهاراتك. أي تعديل فيهم بيظهر هنا على طول.</div>' +
+    '<pre class="p2-cv">' + esc(txt) + '</pre>' +
+    '<div class="tiny dim" style="margin-top:8px">في مصر بيتبعت CV في صفحة واحدة. لو طويل، اختصر الخبرات القديمة.</div>' +
+  '</div>' +
+  '<div class="card card-flat"><div class="card-title">' + ic('sparkle') + ' ملف الأعمال</div>' +
+    '<p class="small muted" style="line-height:1.9;margin-top:6px">ملف الأعمال في مجالك = شهاداتك + صور أو وصف لشغل حقيقي عملته (بموافقة العميل). التطبيق مش بيرفع صور، فخُد الملف ده وتجهيزه بره التطبيق.</p></div>';
+}
+
+
+/* ---------- شيتات المسار المهني ---------- */
+function sheetCareer() {
+  const c = S.career || {};
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">الملف المهني</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="career" class="stack">' +
+      '<div class="field"><label>عنوانك المهني</label><input class="input" name="headline" maxlength="120" placeholder="مثال: أخصائي تدليك وحجامة معتمد" value="' + esc(c.headline || '') + '"></div>' +
+      '<div class="field"><label>نبذة قصيرة</label><textarea class="textarea" name="summary" rows="4" maxlength="600" placeholder="3-4 سطور: خبرتك، وشغلك اللي بتتقنه.">' + esc(c.summary || '') + '</textarea></div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>المدينة</label><input class="input" name="city" maxlength="80" value="' + esc(c.city || '') + '"></div>' +
+        '<div class="field grow"><label>تليفون</label><input class="input" name="phone" maxlength="40" value="' + esc(c.phone || '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>لينك (LinkedIn أو غيره)</label><input class="input" name="links" maxlength="300" value="' + esc(c.links || '') + '"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetCert() {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">شهادة</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="cert" class="stack">' +
+      '<div class="field"><label>اسم الشهادة</label><input class="input" name="title" required maxlength="200" placeholder="مثال: شهادة الحجامة"></div>' +
+      '<div class="field"><label>الجهة المانحة</label><input class="input" name="issuer" maxlength="200"></div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>تاريخ الإصدار</label><input class="input" type="date" name="issued_on"></div>' +
+        '<div class="field grow"><label>تاريخ الانتهاء</label><input class="input" type="date" name="expires_on"></div>' +
+      '</div>' +
+      '<div class="field"><label>ملاحظات</label><input class="input" name="note" maxlength="200" placeholder="رقم الشهادة أو أي تفصيل"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetExp() {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">خبرة</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="exp" class="stack">' +
+      '<div class="field"><label>الدور</label><input class="input" name="role" required maxlength="200" placeholder="مثال: أخصائي تدليك"></div>' +
+      '<div class="field"><label>المكان</label><input class="input" name="org" maxlength="200"></div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>من</label><input class="input" type="date" name="started_on"></div>' +
+        '<div class="field grow"><label>إلى</label><input class="input" type="date" name="ended_on"></div>' +
+      '</div>' +
+      '<div class="field"><label>وصف قصير</label><textarea class="textarea" name="description" rows="3" maxlength="500"></textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetCentre() {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">مركز</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="centre" class="stack">' +
+      '<div class="field"><label>اسم المركز</label><input class="input" name="name" required maxlength="200"></div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>المنطقة</label><input class="input" name="area" maxlength="120"></div>' +
+        '<div class="field grow"><label>تليفون</label><input class="input" name="phone" maxlength="40"></div>' +
+      '</div>' +
+      '<div class="field"><label>مصدر المعلومة (لينك)</label><input class="input" name="source_url" maxlength="300" placeholder="صفحة المركز أو الإعلان"></div>' +
+      '<div class="field"><label>اتأكدت منه يوم</label><input class="input" type="date" name="checked_on" value="' + todayISO() + '"></div>' +
+      '<div class="field"><label>ملاحظات</label><input class="input" name="notes" maxlength="200"></div>' +
+      '<div class="hint">المصدر والتاريخ مهمين: أي معلومة عن مركز لازم تبقى منشورة منه أو من إعلان، ومكتوب امتى اتأكدت منها.</div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetApp() {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">طلب</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="app" class="stack">' +
+      '<div class="field"><label>المركز</label><input class="input" name="centre_name" required maxlength="200"></div>' +
+      '<div class="field"><label>الوظيفة</label><input class="input" name="role" maxlength="120" placeholder="مثال: مدرّب سباحة"></div>' +
+      '<div class="field"><label>تاريخ التقديم</label><input class="input" type="date" name="applied_on" value="' + todayISO() + '"></div>' +
+      '<div class="field"><label>الخطوة الجاية</label><input class="input" name="next_step" maxlength="200" placeholder="مثال: أتابع بالتليفون يوم الحد"></div>' +
+      '<div class="field"><label>ملاحظات</label><textarea class="textarea" name="notes" rows="2"></textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+function sheetIview(key) {
+  const q = INTERVIEW_QUESTIONS.filter(x => x.key === key)[0];
+  const a = S.iview.filter(x => x.question_key === key)[0];
+  if (!q) return sheetMenu('مفيش سؤال', []);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">' + esc(q.q) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="iview" data-key="' + key + '" class="stack">' +
+      '<div class="field"><label>إجابتك</label><textarea class="textarea" name="answer" rows="6" maxlength="1200" placeholder="اكتبها بالكلام اللي هتقوله فعلًا…">' + esc(a ? a.answer || '' : '') + '</textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ</button>' +
+    '</form></div></div>';
+}
+
+/* ---------- مشروع الأكاديمية ---------- */
+function stageOf(n) { return S.stages.filter(s => s.n === n)[0] || null; }
+function stageTasks(n) { return S.ptasks.filter(t => t.stage_n === n); }
+
+function viewProject() {
+  const tab = S.projTab;
+  const tabs = [['stages', 'المراحل'], ['money', 'الفلوس'], ['options', 'البدائل والقرارات'], ['team', 'الفريق والتشغيل']];
+  const body = tab === 'stages' ? projStagesBody() : (tab === 'money' ? projMoneyBody() :
+    (tab === 'options' ? projOptionsBody() : projTeamBody()));
+  const done = S.stages.filter(s => s.status === 'done').length;
+  return p2Header('مشروع الأكاديمية', 'target') +
+    '<div class="card card-flat"><div class="row-between"><div><div class="tiny dim">مراحل خلصت</div>' +
+      '<div class="h2">' + done + ' من 15</div></div>' +
+      '<div class="p2-pct">' + Math.round(done * 100 / 15) + '%</div></div>' +
+      '<div class="bar" style="margin-top:8px"><div class="bar-fill" style="width:' + Math.round(done * 100 / 15) + '%"></div></div>' +
+      '<div class="tiny dim" style="margin-top:8px">الأرقام هنا كلها تقديرية وبتتحدث بإيدك. مفيش رقم جاي من السوق الفعلي لحد ما انت تدخله.</div></div>' +
+    '<div class="seg p2-seg">' + tabs.map(t => '<button class="' + (tab === t[0] ? 'is-on' : '') + '" data-act="proj-tab" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
+    body + p2Note();
+}
+
+function projStagesBody() {
+  return '<div class="card">' +
+    '<div class="card-title">' + ic('list') + ' الخمسة عشر مرحلة</div>' +
+    '<div class="p2-list" style="margin-top:8px">' + PROJECT_STAGES.map((title, i) => {
+      const n = i + 1;
+      const st = stageOf(n);
+      const status = st ? st.status : 'todo';
+      const tk = stageTasks(n);
+      const tkDone = tk.filter(t => t.done).length;
+      return '<button class="p2-li p2-li-tap" data-act="stage-open" data-n="' + n + '">' +
+        '<div><div class="p2-ex">' + n + '. ' + esc(title) + '</div>' +
+        '<div class="tiny dim">' + (st && st.target_date ? 'مستهدفة ' + fmtDateShort(st.target_date) + ' · ' : '') +
+        (tk.length ? tkDone + '/' + tk.length + ' مهمة' : 'مفيش مهام') + '</div></div>' +
+        '<span class="tag ' + (status === 'done' ? 'tag-green' : (status === 'doing' ? 'tag-amber' : '')) + '">' +
+        (status === 'done' ? 'خلصت' : (status === 'doing' ? 'شغال' : 'لسه')) + '</span></button>';
+    }).join('') + '</div></div>' +
+    '<div class="card card-flat"><div class="card-title">' + ic('alert') + ' عن التراخيص</div>' +
+      '<p class="small muted" style="line-height:1.9;margin-top:6px">التراخيص والتأمين وشروط السلامة بتختلف حسب المكان والنشاط، وبتتغير. التطبيق بيسجل اللي انت عملته، ومش بيفتي في الإجراءات: اسأل الجهة المختصة (الحي أو المركز التابع له، ووزارة الشباب والرياضة) واكتب اللي اتقالك في المرحلة العاشرة.</p></div>';
+}
+
+function sheetStage(n) {
+  const st = stageOf(n);
+  const tk = stageTasks(n);
+  const status = st ? st.status : 'todo';
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:6px"><div class="h2">' + n + '. ' + esc(PROJECT_STAGES[n - 1]) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    '<div class="tiny dim" style="margin-bottom:12px">' + esc(STAGE_HINTS[n - 1] || '') + '</div>' +
+    '<form data-form="stage" data-n="' + n + '" class="stack">' +
+      '<div class="field"><label>الحالة</label><select class="select" name="status">' +
+        [['todo', 'لسه'], ['doing', 'شغال فيها'], ['done', 'خلصت']].map(x =>
+          '<option value="' + x[0] + '"' + (status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>تاريخ مستهدف</label><input class="input" type="date" name="target_date" value="' + esc((st && st.target_date) || '') + '"></div>' +
+      '<div class="field"><label>ملاحظات</label><textarea class="textarea" name="note" rows="2">' + esc((st && st.note) || '') + '</textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ المرحلة</button>' +
+    '</form>' +
+    '<div class="divider"></div>' +
+    '<div class="row-between"><div class="h3">مهام المرحلة</div>' +
+      '<button class="btn-quiet" data-act="ptask-new" data-n="' + n + '">' + ic('plus') + ' مهمة</button></div>' +
+    (tk.length ? '<div class="p2-list" style="margin-top:6px">' + tk.map(t =>
+      '<div class="p2-li"><button class="p2-check ' + (t.done ? 'is-done' : '') + '" data-act="ptask-toggle" data-id="' + t.id + '" style="flex:1">' +
+      '<span class="p2-box">' + (t.done ? '✓' : '') + '</span><span class="p2-check-t">' + esc(t.title) + '</span></button>' +
+      '<button class="btn-quiet" data-act="ptask-del" data-id="' + t.id + '">حذف</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:6px">مفيش مهام في المرحلة دي. ضيف أول خطوة عملية.</div>') +
+    '</div></div>';
+}
+
+function moneyTotals() {
+  const sum = k => S.costs.filter(c => c.kind === k).reduce((a, c) => a + (Number(c.amount) || 0), 0);
+  const capital = sum('capital'), fixed = sum('fixed'), variable = sum('variable');
+  const rev = S.rev || {};
+  const price = Number(rev.price_per_session) || 0;
+  const sessions = Number(rev.sessions_per_month) || 0;
+  const other = Number(rev.other_income) || 0;
+  const revenue = price * sessions + other;
+  const cost = fixed + variable;
+  const profit = revenue - cost;
+  const perSession = price;
+  const monthlyNeed = fixed + variable;
+  const breakEvenSessions = perSession > 0 ? Math.ceil(monthlyNeed / perSession) : null;
+  return { capital, fixed, variable, cost, revenue, profit, breakEvenSessions, price, sessions, other };
+}
+
+function projMoneyBody() {
+  const t = moneyTotals();
+  const money = v => (Math.round(v * 100) / 100).toLocaleString('en-US') + ' جنيه';
+  const kinds = [['capital', 'رأس المال (مرة واحدة)'], ['fixed', 'تكاليف ثابتة (شهري)'], ['variable', 'تكاليف متغيرة (شهري)']];
+  return '<div class="card">' +
+    '<div class="card-title">' + ic('chart') + ' حاسبة التكاليف</div>' +
+    kinds.map(k => '<div style="margin-top:12px"><div class="row-between"><div class="h3">' + k[1] + '</div>' +
+      '<button class="btn-quiet" data-act="cost-new" data-kind="' + k[0] + '">' + ic('plus') + '</button></div>' +
+      (S.costs.filter(c => c.kind === k[0]).length
+        ? '<div class="p2-list">' + S.costs.filter(c => c.kind === k[0]).map(c =>
+            '<div class="p2-li"><span class="p2-ex" style="font-weight:400">' + esc(c.title) + '</span>' +
+            '<span class="tag">' + money(Number(c.amount) || 0) + '</span>' +
+            '<button class="btn-quiet" data-act="cost-del" data-id="' + c.id + '">×</button></div>').join('') + '</div>'
+        : '<div class="tiny dim">مفيش بنود. اضغط + وتختار من الفئات المقترحة أو تكتب بندك.</div>') +
+      '</div>').join('') +
+    '<div class="p2-tot"><div class="row-between"><span class="h3">إجمالي التكاليف الشهرية</span><span class="h3">' + money(t.cost) + '</span></div>' +
+    '<div class="row-between tiny dim"><span>رأس المال المطلوب</span><span>' + money(t.capital) + '</span></div></div>' +
+  '</div>' +
+
+  '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('target') + ' الإيرادات والربح</div>' +
+    '<button class="btn-quiet" data-act="rev-edit">تعديل</button></div>' +
+    '<div class="p2-grid3" style="margin-top:10px">' +
+      '<div class="p2-stat"><div class="p2-stat-v">' + money(t.revenue) + '</div><div class="p2-stat-k">إيراد شهري تقديري</div></div>' +
+      '<div class="p2-stat"><div class="p2-stat-v">' + money(t.profit) + '</div><div class="p2-stat-k">ربح تقديري</div></div>' +
+      '<div class="p2-stat"><div class="p2-stat-v">' + (t.breakEvenSessions === null ? '—' : t.breakEvenSessions) + '</div><div class="p2-stat-k">حصة للتعادل</div></div>' +
+    '</div>' +
+    '<div class="tiny dim" style="margin-top:10px">الحساب: (' + t.price + ' جنيه للحصة × ' + t.sessions + ' حصة) + ' + t.other + ' إيراد تاني − ' + t.cost + ' تكاليف شهرية. نقطة التعادل = التكاليف ÷ سعر الحصة.</div>' +
+    '<div class="card card-flat" style="margin-top:10px"><div class="tiny" style="line-height:1.9;color:var(--muted)">الأرقام دي تقديرات انت اللي دخّلتها، مش توقعات من التطبيق ومش ضمان لأي ربح. حدّثها بأسعار السوق الفعلية لما تعرفها.</div></div>' +
+  '</div>';
+}
+
+function projOptionsBody() {
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('list') + ' مقارنة البدائل</div>' +
+    '<button class="btn-quiet" data-act="alt-new">' + ic('plus') + ' بديل</button></div>' +
+    (S.alts.length ? '<div class="p2-list" style="margin-top:8px">' + S.alts.map(a =>
+      '<div class="p2-li" style="align-items:flex-start"><div><div class="p2-ex">' + esc(a.title) + (a.score ? ' · ' + a.score + '/10' : '') + '</div>' +
+      (a.pros ? '<div class="tiny dim" style="margin-top:2px">معاه: ' + esc(a.pros) + '</div>' : '') +
+      (a.cons ? '<div class="tiny dim" style="margin-top:2px">ضده: ' + esc(a.cons) + '</div>' : '') + '</div>' +
+      '<button class="btn-quiet" data-act="alt-del" data-id="' + a.id + '">×</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">قارن بدائل حقيقية: مكان بإيجار أقل، شراكة مع مركز قايم، أو البداية بحصص متنقلة.</div>') +
+  '</div>' +
+  '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('edit') + ' سجل القرارات</div>' +
+    '<button class="btn-quiet" data-act="dec-new">' + ic('plus') + ' قرار</button></div>' +
+    (S.decs.length ? '<div class="p2-list" style="margin-top:8px">' + S.decs.map(d =>
+      '<div class="p2-li" style="align-items:flex-start"><div><div class="p2-ex">' + esc(d.decision) + '</div>' +
+      '<div class="tiny dim">' + fmtDateShort(d.decided_on) + (d.reason ? ' · ' + esc(d.reason) : '') + '</div></div>' +
+      '<button class="btn-quiet" data-act="dec-del" data-id="' + d.id + '">×</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">كل قرار كبير بتاخده اكتبه هنا مع سببه. بعد شهور هتعرف ليه اخترت كده.</div>') +
+  '</div>';
+}
+
+function projTeamBody() {
+  const ops = stageTasks(14);
+  const st = { proposed: 'مرشح', active: 'شغال', left: 'خرج' };
+  return '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('user') + ' الفريق</div>' +
+    '<button class="btn-quiet" data-act="staff-new">' + ic('plus') + ' ضيف</button></div>' +
+    (S.staff.length ? '<div class="p2-list" style="margin-top:8px">' + S.staff.map(x =>
+      '<div class="p2-li"><div><div class="p2-ex">' + esc(x.name) + (x.role ? ' — ' + esc(x.role) : '') + '</div>' +
+      '<div class="tiny dim">' + (x.responsibility ? esc(x.responsibility) : '') + '</div></div>' +
+      '<button class="tag ' + (x.status === 'active' ? 'tag-green' : '') + '" data-act="staff-cycle" data-id="' + x.id + '">' + st[x.status] + '</button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:8px">حدد مين هيمسك الإدارة لو دخلت الكلية أو الشرطة، وكل واحد مسؤول عن إيه.</div>') +
+  '</div>' +
+  '<div class="card">' +
+    '<div class="row-between"><div class="card-title">' + ic('check') + ' خطة التشغيل</div>' +
+    '<button class="btn-quiet" data-act="ptask-new" data-n="14">' + ic('plus') + '</button></div>' +
+    (ops.length ? '<div class="p2-list" style="margin-top:6px">' + ops.map(t =>
+      '<div class="p2-li"><button class="p2-check ' + (t.done ? 'is-done' : '') + '" data-act="ptask-toggle" data-id="' + t.id + '" style="flex:1">' +
+      '<span class="p2-box">' + (t.done ? '✓' : '') + '</span><span class="p2-check-t">' + esc(t.title) + '</span></button></div>').join('') + '</div>'
+      : '<div class="tiny dim" style="margin-top:6px">الحجز والمواعيد والتحصيل ومتابعة العملاء — ضيفهم هنا كخطوات.</div>') +
+  '</div>';
+}
+
+/* ---------- الكلية ---------- */
+function viewCollege() {
+  const g = S.cgoal || {};
+  const kindLabel = { task: 'مهمة', lecture: 'محاضرة', exam: 'امتحان' };
+  const upcoming = S.citems.filter(i => i.at && !i.done).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return p2Header('الكلية', 'book') +
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('target') + ' هدف الفصل</div>' +
+      '<button class="btn-quiet" data-act="cgoal-edit">تعديل</button></div>' +
+      (g.body ? '<div class="h3" style="margin-top:8px">' + esc(g.semester || '') + '</div><p class="small muted" style="line-height:1.9;margin-top:4px">' + esc(g.body) + '</p>'
+        : '<div class="tiny dim" style="margin-top:8px">اكتب هدفك في الفصل ده بجملة واضحة.</div>') +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('calendar') + ' المواعيد والمهام</div>' +
+      '<button class="btn-quiet" data-act="citem-new">' + ic('plus') + ' ضيف</button></div>' +
+      (S.citems.length ? '<div class="p2-list" style="margin-top:8px">' + S.citems.map(i =>
+        '<div class="p2-li"><button class="p2-check ' + (i.done ? 'is-done' : '') + '" data-act="citem-toggle" data-id="' + i.id + '" style="flex:1">' +
+        '<span class="p2-box">' + (i.done ? '✓' : '') + '</span>' +
+        '<span class="p2-check-t">' + esc(i.title) + (i.at ? ' · ' + fmtDate(localDate(i.at)) : '') + '</span></button>' +
+        '<span class="tag">' + kindLabel[i.kind] + '</span></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:8px">محاضرات، امتحانات، ومهام دراسية — كل واحدة بتاريخ.</div>') +
+      (upcoming.length ? '<div class="tiny dim" style="margin-top:10px">أقرب حاجة: ' + esc(upcoming[0].title) + ' — ' + fmtDate(localDate(upcoming[0].at)) + '</div>' : '') +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('star') + ' إنجازات دراسية</div>' +
+      '<button class="btn-quiet" data-act="ach-new" data-kind="study">' + ic('plus') + '</button></div>' +
+      (S.ach.filter(a => a.kind === 'study').length
+        ? '<div class="p2-list" style="margin-top:6px">' + S.ach.filter(a => a.kind === 'study').map(a =>
+            '<div class="p2-li"><div><div class="p2-ex">' + esc(a.title) + '</div><div class="tiny dim">' + fmtDateShort(a.achieved_on) + '</div></div></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:6px">أي درجة حلوة أو مشروع خلصته — سجله هنا.</div>') +
+    '</div>' + p2Note();
+}
+
+
+/* ---------- مكتبة المعرفة الرياضية ---------- */
+function lessonDone(topicKey, i) {
+  return S.kprog.filter(p => p.lesson_key === topicKey + ':' + i && p.done).length > 0;
+}
+function topicProgress(t) {
+  const done = t.lessons.filter((_, i) => lessonDone(t.key, i)).length;
+  return { done: done, total: t.lessons.length, pct: Math.round(done * 100 / t.lessons.length) };
+}
+
+function viewKnowledge() {
+  const totalDone = KNOWLEDGE_TOPICS.reduce((a, t) => a + topicProgress(t).done, 0);
+  const totalAll = KNOWLEDGE_TOPICS.reduce((a, t) => a + t.lessons.length, 0);
+  return p2Header('أكاديمية المعرفة الرياضية', 'book') +
+    '<div class="card"><div class="row-between"><div><div class="tiny dim">الدروس اللي خلصتها</div>' +
+      '<div class="h2">' + totalDone + ' من ' + totalAll + '</div></div>' +
+      '<div class="p2-pct">' + Math.round(totalDone * 100 / totalAll) + '%</div></div>' +
+      '<div class="bar" style="margin-top:8px"><div class="bar-fill" style="width:' + Math.round(totalDone * 100 / totalAll) + '%"></div></div>' +
+    '</div>' +
+    '<div class="p2-list">' + KNOWLEDGE_TOPICS.map(t => {
+      const pr = topicProgress(t);
+      return '<button class="p2-li p2-li-tap" data-act="topic-open" data-k="' + t.key + '">' +
+        '<div><div class="p2-ex">' + esc(t.title) + '</div>' +
+        '<div class="tiny dim">' + pr.done + '/' + pr.total + ' درس · ' + t.quiz.length + ' سؤال مراجعة</div></div>' +
+        '<span class="tag ' + (pr.pct === 100 ? 'tag-green' : '') + '">' + pr.pct + '%</span></button>';
+    }).join('') + '</div>' +
+    '<div class="card card-flat"><div class="card-title">' + ic('alert') + ' حدود المحتوى</div>' +
+      '<p class="small muted" style="line-height:1.9;margin-top:6px">المكتبة دي عناوين دروس وأسئلة مراجعة ومصادر خارجية موثوقة — مش كورس طبي. مفيش هنا تشخيص ولا بروتوكول علاج ولا برنامج تدريبي جاهز لحد معين. أي محتوى عن الإصابات أو الإسعافات هو أساسيات للوعي، والتنفيذ الفعلي محتاج تدريب عملي معتمد.</p></div>' +
+    p2Note();
+}
+
+function sheetTopic(key) {
+  const t = KNOWLEDGE_TOPICS.filter(x => x.key === key)[0];
+  if (!t) return sheetMenu('مفيش موضوع', []);
+  const note = S.knotes.filter(n => n.topic_key === key)[0];
+  const last = S.quizzes.filter(q => q.topic_key === key)[0];
+  const pr = topicProgress(t);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:6px"><div class="h2">' + esc(t.title) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    '<div class="tiny dim" style="margin-bottom:12px">' + pr.done + ' من ' + pr.total + ' درس' +
+      (last ? ' · آخر نتيجة ' + last.score + '/' + last.total : '') + '</div>' +
+    '<div class="h3" style="margin-bottom:6px">الدروس</div>' +
+    '<div class="p2-list">' + t.lessons.map((l, i) => {
+      const done = lessonDone(key, i);
+      return '<button class="p2-check ' + (done ? 'is-done' : '') + '" data-act="lesson-toggle" data-k="' + key + '" data-i="' + i + '">' +
+        '<span class="p2-box">' + (done ? '✓' : '') + '</span><span class="p2-check-t">' + esc(l) + '</span></button>';
+    }).join('') + '</div>' +
+    '<button class="btn btn-ghost btn-block" style="margin-top:12px" data-act="quiz-start" data-k="' + key + '">' + ic('check') + ' اختبر نفسك (' + t.quiz.length + ' أسئلة)</button>' +
+    '<div class="h3" style="margin:14px 0 6px">ملاحظاتك</div>' +
+    '<form data-form="knote" data-k="' + key + '">' +
+      '<textarea class="textarea" name="body" rows="4" placeholder="اكتب اللي فهمته بكلامك…">' + esc(note ? note.body || '' : '') + '</textarea>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" type="submit" data-busy>حفظ الملاحظات</button>' +
+    '</form>' +
+    '<div class="h3" style="margin:14px 0 6px">مصادر موثوقة</div>' +
+    '<div class="p2-list">' + KNOWLEDGE_SOURCES.map(s =>
+      '<a class="p2-li" href="' + s.url + '" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">' +
+      '<span class="p2-ex" style="font-weight:500">' + esc(s.title) + '</span><span class="tag">افتح</span></a>').join('') + '</div>' +
+    '<div class="tiny dim" style="margin-top:10px">المصادر دي جهات تعليمية معروفة. التطبيق بيفتح اللينك بس، ومش بينقل محتواها ولا بيضمن إنه مناسب لحالتك.</div>' +
+    '</div></div>';
+}
+
+function sheetQuiz() {
+  const q = S.quizRun;
+  if (!q) return sheetMenu('مفيش اختبار', []);
+  const t = KNOWLEDGE_TOPICS.filter(x => x.key === q.key)[0];
+  const item = t.quiz[q.i];
+  const finished = q.i >= t.quiz.length;
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">' + esc(t.title) + '</div>' +
+    '<button class="btn-quiet" data-act="quiz-close">إغلاق</button></div>' +
+    (finished
+      ? '<div class="card"><div class="card-title">خلصت المراجعة</div>' +
+        '<div class="p2-grid3" style="margin-top:8px"><div class="p2-stat"><div class="p2-stat-v">' + q.score + '/' + t.quiz.length + '</div><div class="p2-stat-k">اللي عرفته</div></div>' +
+        '<div class="p2-stat"><div class="p2-stat-v">' + q.revealed + '</div><div class="p2-stat-k">اتفرجت على إجابتها</div></div></div>' +
+        '<div class="tiny dim" style="margin-top:10px">النتيجة دي مسجلة عندك عشان تشوف تقدمك، ومش بتنقص منك حاجة لو قلت.</div></div>'
+      : '<div class="card"><div class="tiny dim">سؤال ' + (q.i + 1) + ' من ' + t.quiz.length + '</div>' +
+        '<div class="h3" style="margin-top:8px;line-height:1.9">' + esc(item[0]) + '</div>' +
+        (q.show
+          ? '<div class="card card-flat" style="margin-top:10px"><div class="tiny dim">الإجابة</div><div class="small" style="line-height:1.9;margin-top:4px">' + esc(item[1]) + '</div></div>' +
+            '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="quiz-next">اللي بعده</button>'
+          : '<div class="stack-sm" style="margin-top:12px">' +
+            '<button class="btn btn-ghost btn-block" data-act="quiz-reveal">عرفت الإجابة</button>' +
+            '<button class="btn btn-ghost btn-block" data-act="quiz-show">شوف الإجابة</button></div>') +
+        '</div>') +
+    '</div></div>';
+}
+
+/* ---------- التطوير الشخصي ---------- */
+function skillState(k) {
+  const r = S.gskills.filter(x => x.skill_key === k)[0];
+  return r ? r.status : 'none';
+}
+function thisWeekStart() {
+  // بداية الأسبوع = يوم الحد (getDay: الحد = 0)
+  const d = new Date(todayISO() + 'T12:00:00');
+  return addDaysISO(todayISO(), -d.getDay());
+}
+function weekChallenge() {
+  const ws = thisWeekStart();
+  return S.challenges.filter(c => c.week_start === ws)[0] || null;
+}
+
+function viewGrowth() {
+  const ch = weekChallenge();
+  const doneDrills = S.drills.filter(d => d.done_on === todayISO());
+  const good = GROWTH_SKILLS.filter(s => skillState(s[0]) === 'good').length;
+  return p2Header('التطوير الشخصي', 'sparkle') +
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('target') + ' تحدي الأسبوع</div>' +
+      '<button class="btn-quiet" data-act="challenge-new">' + (ch ? 'تغيير' : ic('plus') + ' اختار') + '</button></div>' +
+      (ch ? '<div class="h3" style="margin-top:8px;line-height:1.8">' + esc(ch.title) + '</div>' +
+        (ch.created_by && ch.created_by !== S.profile.id ? '<div class="tiny dim">اقتراح من ' + esc(S.partner ? S.partner.display_name : 'چنى') + '</div>' : '') +
+        '<button class="btn ' + (ch.done ? 'btn-ghost' : 'btn-primary') + ' btn-block" style="margin-top:10px" data-act="challenge-toggle" data-id="' + ch.id + '">' +
+        (ch.done ? 'اتعمل ✓ (اضغط للتراجع)' : 'خلصت التحدي') + '</button>'
+        : '<div class="tiny dim" style="margin-top:8px">مفيش تحدي الأسبوع ده. اختار واحد صغير تقدر تخلصه فعلًا.</div>') +
+    '</div>' +
+
+    '<div class="card">' +
+      '<div class="card-title">' + ic('check') + ' تدريبات النهاردة</div>' +
+      '<div class="tiny dim" style="margin-top:4px">اختار واحد بس. التنفيذ أهم من القراءة.</div>' +
+      '<div class="p2-list" style="margin-top:8px">' + DRILLS.slice(0, 6).map(d => {
+        const done = doneDrills.filter(x => x.drill_key === d[0]).length > 0;
+        return '<button class="p2-check ' + (done ? 'is-done' : '') + '" data-act="drill-toggle" data-k="' + d[0] + '">' +
+          '<span class="p2-box">' + (done ? '✓' : '') + '</span><span class="p2-check-t">' + esc(d[1]) + '</span></button>';
+      }).join('') + '</div>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="drill-more">تدريبات تانية</button>' +
+    '</div>' +
+
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('star') + ' مهاراتك</div>' +
+      '<div class="tiny dim">' + good + ' من ' + GROWTH_SKILLS.length + ' كويسة</div></div>' +
+      '<div class="p2-grid3" style="margin-top:10px">' + GROWTH_SKILLS.map(s => {
+        const st = skillState(s[0]);
+        return '<button class="p2-skill ' + (st === 'good' ? 'is-good' : (st === 'learning' ? 'is-learning' : '')) + '" data-act="skill-cycle" data-k="' + s[0] + '">' +
+          '<span>' + esc(s[1]) + '</span><span class="tiny dim">' + (st === 'good' ? 'كويسة' : (st === 'learning' ? 'بتتحسن' : 'لسه')) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="tiny dim" style="margin-top:10px">اضغط على المهارة تغيّر حالتها: لسه ← بتتحسن ← كويسة.</div>' +
+    '</div>' +
+
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('book') + ' كتب وبودكاست</div></div>' +
+      '<div class="p2-list" style="margin-top:6px">' + GROWTH_SUGGESTIONS.map(s =>
+        '<div class="p2-li" style="align-items:flex-start"><div><div class="p2-ex">' + esc(s.title) + '</div>' +
+        '<div class="tiny dim">' + esc(s.kind) + ' · ' + esc(s.note) + '</div></div></div>').join('') + '</div>' +
+    '</div>' +
+
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('star') + ' إنجازاتك</div>' +
+      '<button class="btn-quiet" data-act="ach-new">' + ic('plus') + '</button></div>' +
+      (S.ach.length ? '<div class="p2-list" style="margin-top:6px">' + S.ach.slice(0, 12).map(a =>
+        '<div class="p2-li"><div><div class="p2-ex">' + esc(a.title) + '</div>' +
+        '<div class="tiny dim">' + fmtDateShort(a.achieved_on) + (a.note ? ' · ' + esc(a.note) : '') + '</div></div></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:6px">أول إنجاز تسجله هيتحسب في نقاطك.</div>') +
+    '</div>' + p2Note();
+}
+
+/* ---------- القراءة المشتركة ---------- */
+function bookPages(bookId) {
+  return S.rlogs.filter(r => r.book_id === bookId).reduce((a, r) => a + (Number(r.pages_read) || 0), 0);
+}
+function bookPagesBy(bookId, uid) {
+  return S.rlogs.filter(r => r.book_id === bookId && r.owner_id === uid).reduce((a, r) => a + (Number(r.pages_read) || 0), 0);
+}
+
+function viewReading() {
+  const cur = S.books.filter(b => b.status === 'reading')[0] || S.books[0];
+  const next = S.books.filter(b => b.status === 'next');
+  const asked = local.get('readingAsked', '') !== todayISO();
+  return p2Header('القراءة', 'book') +
+    (cur ? (function () {
+      const pages = bookPages(cur.id);
+      const total = Number(cur.total_pages) || 0;
+      const pct = total ? Math.min(100, Math.round(pages * 100 / total)) : 0;
+      const mine = bookPagesBy(cur.id, S.profile.id);
+      const theirs = S.partner ? bookPagesBy(cur.id, S.partner.id) : 0;
+      return '<div class="card">' +
+        '<div class="kicker">' + (cur.gifted_by ? 'هدية من ' + esc(cur.gifted_by) : 'كتاب') + '</div>' +
+        '<div class="h2" style="margin-top:2px">' + esc(cur.title) + '</div>' +
+        (cur.author ? '<div class="tiny dim">' + esc(cur.author) + '</div>' : '') +
+        '<div class="bar" style="margin-top:12px"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="row-between" style="margin-top:8px"><div class="tiny dim">' + pages + (total ? ' من ' + total : '') + ' صفحة</div><div class="tiny dim">' + pct + '%</div></div>' +
+        (S.partner ? '<div class="tiny dim" style="margin-top:6px">انت: ' + mine + ' صفحة · ' + esc(S.partner.display_name || 'چنى') + ': ' + theirs + ' صفحة</div>' : '') +
+        (asked ? '<div class="card card-flat" style="margin-top:12px"><div class="small" style="line-height:1.9">' +
+          (S.profile.role === 'jana' ? 'قراتي مع أحمد النهاردة؟ ❤️' : 'قرأت كتابك مع چنى النهاردة؟ ❤️') + '</div>' +
+          '<div class="row" style="gap:8px;margin-top:8px"><button class="btn btn-primary grow" data-act="read-yes">أيوه</button>' +
+          '<button class="btn btn-ghost grow" data-act="read-no">مش النهاردة</button></div></div>' : '') +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="read-log" data-id="' + cur.id + '">' + ic('plus') + ' سجّل قراءة</button>' +
+      '</div>';
+    })() : '<div class="card"><div class="h2">مفيش كتاب لسه</div>' +
+      '<p class="small muted" style="line-height:1.9;margin-top:6px">ضيف الكتاب اللي چنى أهدته ليك (الاسم، المؤلف، عدد الصفحات)، وبعدها سجّل قراءتك كل يوم.</p>' +
+      '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="book-new">' + ic('plus') + ' ضيف كتاب</button></div>') +
+
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('list') + ' ملاحظات واقتباسات</div></div>' +
+      (S.rlogs.filter(r => r.note || r.quote || r.benefit).length
+        ? '<div class="p2-list" style="margin-top:6px">' + S.rlogs.filter(r => r.note || r.quote || r.benefit).slice(0, 12).map(r =>
+            '<div class="p2-li" style="align-items:flex-start"><div>' +
+            (r.quote ? '<div class="small" style="line-height:1.9">«' + esc(r.quote) + '»</div>' : '') +
+            (r.note ? '<div class="tiny dim" style="margin-top:2px">' + esc(r.note) + '</div>' : '') +
+            (r.benefit ? '<div class="tiny dim" style="margin-top:2px">الفايدة: ' + esc(r.benefit) + '</div>' : '') +
+            '<div class="tiny dim" style="margin-top:2px">' + fmtDateShort(r.log_date) + (r.owner_id !== S.profile.id ? ' · ' + esc(S.partner ? S.partner.display_name : 'چنى') : '') + '</div>' +
+            '</div></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:6px">أي اقتباس أو فايدة بتسجلها بتظهر هنا.</div>') +
+    '</div>' +
+
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('book') + ' قائمة القراءة الجاية</div>' +
+      '<button class="btn-quiet" data-act="book-new">' + ic('plus') + '</button></div>' +
+      (next.length ? '<div class="p2-list" style="margin-top:6px">' + next.map(b =>
+        '<div class="p2-li"><div><div class="p2-ex">' + esc(b.title) + '</div>' +
+        (b.author ? '<div class="tiny dim">' + esc(b.author) + '</div>' : '') + '</div>' +
+        '<button class="btn-quiet" data-act="book-start" data-id="' + b.id + '">ابدأ</button></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:6px">ضيف الكتب اللي ناوي تقراها بعد كده.</div>') +
+    '</div>' + p2Note();
+}
+
+
+/* =====================================================================
+   المرحلة الرابعة — النقاط، المساعد، «أنا وأحمد»، المفاجآت، لوحة چنى،
+   ويوم تقيل. مفيش خصم نقاط، ومفيش رسالة بتتكتب باسم چنى من عندنا.
+   ===================================================================== */
+
+const LEVELS = [
+  { at: 0, name: 'البداية' }, { at: 150, name: 'خطوة بخطوة' }, { at: 400, name: 'ماشي بثبات' },
+  { at: 800, name: 'قوي' }, { at: 1400, name: 'منظّم حياته' }, { at: 2200, name: 'قدوة' }, { at: 3200, name: 'صاحب المشروع' }
+];
+
+function pointsBreakdown() {
+  const tasks = S.tasks.filter(t => t.status === 'done').length;
+  const sessions = S.wsess.length;
+  const swim = S.swimSess.length;
+  const prayers = S.prayers.filter(p => p.status !== 'missed').length;
+  const wird = S.wird.reduce((a, w) => a + (Number(w.pages_read) || 0), 0);
+  const reading = S.rlogs.reduce((a, r) => a + (Number(r.pages_read) || 0), 0);
+  const lessons = S.kprog.filter(p => p.done).length;
+  const challenges = S.challenges.filter(c => c.done).length;
+  const achievements = S.ach.length;
+  const parts = [
+    ['مهام خلصتها', tasks, tasks * 10],
+    ['جلسات تمرين', sessions, sessions * 15],
+    ['جلسات سباحة', swim, swim * 10],
+    ['صلوات مسجلة', prayers, prayers * 2],
+    ['صفحات ورد', wird, wird],
+    ['صفحات قراءة', reading, reading],
+    ['دروس معرفة', lessons, lessons * 5],
+    ['تحديات', challenges, challenges * 20],
+    ['إنجازات', achievements, achievements * 30]
+  ];
+  const total = parts.reduce((a, p) => a + p[2], 0);
+  return { total: total, parts: parts.filter(p => p[1] > 0) };
+}
+
+function levelOf(total) {
+  let idx = 0;
+  LEVELS.forEach((l, i) => { if (total >= l.at) idx = i; });
+  const next = LEVELS[idx + 1];
+  return { idx: idx, name: LEVELS[idx].name, next: next || null,
+    toNext: next ? Math.max(0, next.at - total) : 0,
+    pct: next ? Math.round((total - LEVELS[idx].at) * 100 / (next.at - LEVELS[idx].at)) : 100 };
+}
+
+function badges() {
+  const b = [];
+  const push = (key, title, got, hint) => b.push({ key: key, title: title, got: got, hint: hint });
+  const total = pointsBreakdown().total;
+  push('first_task', 'أول مهمة خلصتها', S.tasks.some(t => t.status === 'done'), 'خلّص أي مهمة');
+  push('week3', '3 جلسات في أسبوع', weekSessions(0).length >= 3, 'سجّل 3 جلسات في أسبوع');
+  push('swim5', '5 مهارات سباحة', SWIM_GROUPS[0].items.filter(it => swimState(it[0]) === 'done').length >= 5, 'علّم على 5 مهارات');
+  push('wird30', '30 صفحة ورد', S.wird.reduce((a, w) => a + (Number(w.pages_read) || 0), 0) >= 30, 'اقرأ 30 صفحة');
+  push('book', 'خلّصت كتاب', S.books.some(b => Number(bookPages(b.id)) >= (Number(b.total_pages) || 1e9)), 'خلّص كتاب كامل');
+  push('stage1', 'أول مرحلة في المشروع', S.stages.some(s => s.status === 'done'), 'خلّص مرحلة من 15');
+  push('cv', 'سيرتك جاهزة', !!(S.career && (S.career.summary || S.career.headline)) && S.certs.length > 0, 'كمّل ملفك وشهاداتك');
+  push('lesson12', '12 درس معرفة', S.kprog.filter(p => p.done).length >= 12, 'خلّص 12 درس');
+  push('level3', 'وصلت مستوى ' + LEVELS[3].name, total >= LEVELS[3].at, 'اجمع 800 نقطة');
+  return b;
+}
+
+/* ---------- يوم تقيل ---------- */
+function isHeavyToday() { return S.heavy.some(h => h.day === todayISO()); }
+
+async function toggleHeavyDay() {
+  if (!canWrite()) return;
+  const row = S.heavy.filter(h => h.day === todayISO())[0];
+  if (row) {
+    await db.remove('heavy_days', 'day=eq.' + todayISO());
+    S.heavy = S.heavy.filter(h => h.day !== todayISO());
+    toast('رجعنا اليوم عادي — ولا حاجة اتغيرت في حسابك');
+  } else {
+    await dbUpsert('heavy_days', { owner_id: S.profile.id, day: todayISO() }, 'owner_id,day');
+    S.heavy.unshift({ owner_id: S.profile.id, day: todayISO() });
+    toast('تمام. النهاردة أخف، ومفيش حاجة هتنقص');
+  }
+  render();
+}
+
+/* ---------- خطوة واحدة النهاردة ---------- */
+function oneStepToday() {
+  const heavy = isHeavyToday();
+  const openTasks = S.tasks.filter(t => t.status !== 'done');
+  const todayTasks = openTasks.filter(t => t.due_date && t.due_date <= todayISO());
+  const prio = todayTasks.filter(t => t.is_today_priority);
+  const wird = rowToday(S.wird);
+  const water = rowToday(S.daily);
+  const prayerLogged = S.prayers.filter(p => p.log_date === todayISO()).length;
+  const steps = [];
+  if (prio.length) steps.push({ kind: 'task', id: prio[0].id, label: prio[0].title, why: 'من أولويات النهاردة', route: 'tasks' });
+  if (todayTasks.length) steps.push({ kind: 'task', id: todayTasks[0].id, label: todayTasks[0].title, why: 'مستنية النهاردة', route: 'tasks' });
+  if (!wird || !Number(wird.pages_read)) steps.push({ kind: 'habit', label: 'صفحتين قرآن', why: 'أصغر خطوة في الورد', route: 'deen' });
+  if (!water || !Number(water.water_ml)) steps.push({ kind: 'habit', label: 'كوباية مية', why: 'أسهل حاجة تبدأ بيها', route: 'nutrition' });
+  if (prayerLogged < 5) steps.push({ kind: 'habit', label: 'سجّل صلاة واحدة', why: 'تسجيل بس، مش امتحان', route: 'deen' });
+  if (openTasks.length) steps.push({ kind: 'task', id: openTasks[0].id, label: openTasks[0].title, why: 'من قايمتك', route: 'tasks' });
+  if (!steps.length) steps.push({ kind: 'habit', label: 'اقعد دقيقة واكتب وقفة آخر اليوم', why: 'اليوم خلص مهامه', route: 'deen' });
+  return { heavy: heavy, step: steps[0], rest: Math.max(0, openTasks.length - 1) };
+}
+
+/* ---------- المساعد ---------- */
+const ASSISTANT_INTENTS = [
+  { keys: ['تمرين', 'جيم', 'أتمرن', 'النهاردة أتمرن'], route: 'fitness',
+    reply: () => { const d = todaysPlanDay(); return d ? 'النهاردة في خطتك: ' + d.name + ' — ' + d.items.map(i => i[0]).join('، ') + '. لو مش قادر، جلسة قصيرة أحسن من مفيش.' : 'لسه محتاج تقييم اللياقة عشان أقدر أقولك تتمرن إيه.'; } },
+  { keys: ['سباحة', 'مهارة', 'إنقاذ'], route: 'swim',
+    reply: () => { const left = SWIM_GROUPS[0].items.filter(i => swimState(i[0]) !== 'done'); return left.length ? 'أقرب مهارة ناقصة عندك: ' + left[0][1] + '. خليها هدف الجلسة الجاية.' : 'مهارات الأساسيات خلصت — الخطوة الجاية مهارات الإنقاذ.'; } },
+  { keys: ['أكل', 'وجبة', 'تغذية', 'سعرات'], route: 'nutrition',
+    reply: () => { const t = calcTargets(); return t.missing ? 'محتاج وزنك وطولك وسنك عشان أحسب احتياجك.' : 'هدفك النهاردة ' + t.kcal + ' سعر و' + t.protein + ' جرام بروتين. لو أكلت بره، خد بروتين + سلطة وحاول متقلقش من الرقم.'; } },
+  { keys: ['قرآن', 'ورد', 'دين', 'صلاة'], route: 'deen',
+    reply: () => { const w = rowToday(S.wird); const p = S.prayers.filter(x => x.log_date === todayISO()).length; return 'الورد النهاردة: ' + (w ? w.pages_read : 0) + ' صفحة، والصلوات المسجلة ' + p + ' من 5. ابدأ بصفحتين وبس.'; } },
+  { keys: ['cv', 'سيرة', 'شغل', 'وظيفة', 'مقابلة'], route: 'career',
+    reply: () => { const c = S.certs.length, a = S.apps.length; return 'عندك ' + c + ' شهادة مسجلة و' + a + ' طلب. الخطوة اللي بتفرق: كمّل شهاداتك وسيرتك، وبعدها ابعت لمركز واحد بس في اليوم.'; } },
+  { keys: ['مشروع', 'أكاديمية', 'الخطوة الجاية'], route: 'project',
+    reply: () => { const nx = PROJECT_STAGES.map((t, i) => ({ n: i + 1, st: stageOf(i + 1) })).filter(x => !x.st || x.st.status !== 'done')[0]; return nx ? 'المرحلة الجاية في المشروع: ' + nx.n + '. ' + PROJECT_STAGES[nx.n - 1] + '. ' + (STAGE_HINTS[nx.n - 1] || '') : 'الخمسة عشر مرحلة خلصوا — وقت التوسع.'; } },
+  { keys: ['تحدي', 'تطوير', 'شخصية'], route: 'growth',
+    reply: () => { const ch = weekChallenge(); return ch ? ('تحدي الأسبوع: ' + ch.title + (ch.done ? ' (خلصته ✓)' : ' — لسه.')) : 'مفيش تحدي للأسبوع ده. اختار واحد صغير: تدريب واحد من قايمة التدريبات يكفي.'; } },
+  { keys: ['كلية', 'محاضرة', 'امتحان', 'دراسة'], route: 'college',
+    reply: () => { const up = S.citems.filter(i => i.at && !i.done)[0]; return up ? 'أقرب حاجة في الكلية: ' + up.title + ' — ' + fmtDate(localDate(up.at)) : 'مفيش مواعيد مسجلة. سجّل أقرب محاضرة أو امتحان.'; } },
+  { keys: ['قراءة', 'كتاب'], route: 'reading',
+    reply: () => { const b = S.books.filter(x => x.status === 'reading')[0]; if (!b) return 'مفيش كتاب مسجل. ضيف الكتاب اللي چنى أهدته ليك.'; const pg = bookPages(b.id); return 'انت في ' + pg + ' صفحة من «' + b.title + '». 5 صفحات النهاردة كفاية.'; } },
+  { keys: ['نقاط', 'مستوى', 'أوسمة'], route: 'home',
+    reply: () => { const p = pointsBreakdown(); const l = levelOf(p.total); return 'عندك ' + p.total + ' نقطة، مستوى «' + l.name + '»' + (l.next ? '، وفاضل ' + l.toNext + ' للمستوى الجاي.' : '.'); } }
+];
+
+function assistantAnswer(q) {
+  const text = String(q || '').trim();
+  if (!text) return null;
+  for (let i = 0; i < ASSISTANT_INTENTS.length; i++) {
+    const it = ASSISTANT_INTENTS[i];
+    if (it.keys.some(k => text.indexOf(k) >= 0)) return { reply: it.reply(), route: it.route };
+  }
+  return { reply: 'مش متأكد إني فهمت. جرّب تسألني عن التمرين، السباحة، الأكل، الدين، الشغل، المشروع، التطوير، الكلية، القراءة، أو النقاط.', route: null };
+}
+
+function sheetAssistant() {
+  const p = pointsBreakdown();
+  const l = levelOf(p.total);
+  const ctx = S.route;
+  const suggestions = ASSISTANT_INTENTS.filter(i => i.route === ctx).concat(ASSISTANT_INTENTS.filter(i => i.route !== ctx)).slice(0, 4);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">المساعد</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    '<div class="card card-flat"><div class="tiny" style="line-height:1.9;color:var(--muted)">المساعد هنا بيشتغل بقواعد واضحة مبنية على بياناتك انت — مش نموذج ذكاء اصطناعي. مشروعك مفيش فيه مفتاح AI، فمفيش هنا كلام بيتولّد من نموذج. كل رد جاي من أرقامك المسجلة.</div></div>' +
+    (S.assistantReply ? '<div class="card"><div class="tiny dim">سؤالك: ' + esc(S.assistantQ || '') + '</div>' +
+      '<div class="small" style="line-height:1.95;margin-top:6px">' + esc(S.assistantReply) + '</div></div>' : '') +
+    '<div class="h3" style="margin:14px 0 6px">اسألني</div>' +
+    '<form data-form="assistant" class="stack">' +
+      '<input class="input" name="q" placeholder="مثال: أتمرن إيه النهاردة؟" maxlength="200">' +
+      '<button class="btn btn-primary btn-block" type="submit">ابعت</button>' +
+    '</form>' +
+    '<div class="h3" style="margin:14px 0 6px">اقتراحات للقسم ده</div>' +
+    '<div class="stack-sm">' + suggestions.map(s =>
+      '<button class="btn btn-ghost btn-block" data-act="assistant-ask" data-q="' + esc(s.keys[0]) + '">' + esc(s.keys[0]) + '…</button>').join('') + '</div>' +
+    '<div class="tiny dim" style="margin-top:14px">مستواك: ' + l.name + ' · ' + p.total + ' نقطة</div>' +
+    '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="assist-settings">إعدادات المبادة والتذكير</button>' +
+    '</div></div>';
+}
+
+function sheetAssistSettings() {
+  const a = S.asst || {};
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">المبادة والتذكير</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="assist" class="stack">' +
+      '<label class="switch-row" style="cursor:pointer"><div style="flex:1"><div class="h3">اقتراحات من المساعد</div><div class="tiny dim">رسالة أو اتنين في اليوم، مش أكتر.</div></div>' +
+        '<input type="checkbox" name="enabled" class="hidden" ' + (a.enabled !== false ? 'checked' : '') + '><span class="switch ' + (a.enabled !== false ? 'is-on' : '') + '"></span></label>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>وقفة الأسبوع: اليوم</label><select class="select" name="reflection_dow">' +
+          ['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'].map((d, i) =>
+            '<option value="' + i + '"' + (Number(a.reflection_dow == null ? 5 : a.reflection_dow) === i ? ' selected' : '') + '>' + d + '</option>').join('') +
+        '</select></div>' +
+        '<div class="field grow"><label>الساعة</label><select class="select" name="reflection_hour">' +
+          [16,17,18,19,20,21,22,23].map(h => '<option value="' + h + '"' + (Number(a.reflection_hour == null ? 20 : a.reflection_hour) === h ? ' selected' : '') + '>' + h + ':00</option>').join('') +
+        '</select></div>' +
+      '</div>' +
+      '<div class="field"><label>أقصى عدد رسائل في اليوم</label><select class="select" name="messages_per_day">' +
+        [0, 1, 2, 3].map(n => '<option value="' + n + '"' + (Number(a.messages_per_day || 2) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>تبدأ من</label><input class="input" type="time" name="active_from" value="' + esc(String(a.active_from || '09:00').slice(0, 5)) + '"></div>' +
+        '<div class="field grow"><label>لحد</label><input class="input" type="time" name="active_to" value="' + esc(String(a.active_to || '22:00').slice(0, 5)) + '"></div>' +
+      '</div>' +
+      '<div class="row" style="gap:10px">' +
+        '<div class="field grow"><label>ساعات الهدوء من</label><input class="input" type="time" name="quiet_from" value="' + esc(String(a.quiet_from || '23:30').slice(0, 5)) + '"></div>' +
+        '<div class="field grow"><label>لحد</label><input class="input" type="time" name="quiet_to" value="' + esc(String(a.quiet_to || '12:30').slice(0, 5)) + '"></div>' +
+      '</div>' +
+      '<div class="hint">ساعات الهدوء الافتراضية مبنية على شيفتاتك: من 11:30 بالليل لـ 12:30 الضهر.</div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button>' +
+    '</form>' +
+    '<div class="divider"></div>' +
+    '<div class="h3">الإشعارات</div>' +
+    '<div class="tiny dim" style="margin-top:6px;line-height:1.9">الإشعارات الحقيقية على الموبايل محتاجة سيرفر يبعت push (VAPID) — مش موجود في مشروعك. اللي شغال فعلًا: تذكير جوه التطبيق وهو مفتوح، وإشعار من المتصفح لو سمحت له والتطبيق مفتوح. مفيش تذكير بيوصل والتطبيق مقفول، ومش هنقول إنه شغال.</div>' +
+    '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="notif-permission">جرّب إشعار المتصفح</button>' +
+    '</div></div>';
+}
+
+/* ---------- «أنا وأحمد» ---------- */
+const SHARED_KINDS = [
+  ['goal', 'أهداف مشتركة'], ['challenge', 'تحديات'], ['letter', 'رسائل وخطابات'],
+  ['memory', 'ذكريات'], ['achievement', 'إنجازات مشتركة'], ['idea', 'أفكار'],
+  ['celebration', 'احتفالات'], ['encouragement', 'تشجيع']
+];
+
+function sharedOwnerId() { return S.profile.role === 'jana' ? S.ownerId : S.profile.id; }
+
+function viewShared() {
+  const kind = S.sharedKind;
+  const list = S.shared.filter(i => kind === 'all' || i.kind === kind);
+  const mine = id => id === S.profile.id;
+  const who = id => mine(id) ? 'أنا' : (S.partner ? S.partner.display_name || 'الطرف التاني' : 'الطرف التاني');
+  return p2Header('أنا وأحمد ❤️', 'heart') +
+    '<div class="seg p2-seg">' +
+      '<button class="' + (kind === 'all' ? 'is-on' : '') + '" data-act="shared-kind" data-k="all">الكل</button>' +
+      SHARED_KINDS.map(k => '<button class="' + (kind === k[0] ? 'is-on' : '') + '" data-act="shared-kind" data-k="' + k[0] + '">' + k[1] + '</button>').join('') +
+    '</div>' +
+    sharedChallengeCard() +
+    '<button class="btn btn-primary btn-block" data-act="shared-new">' + ic('plus') + ' ضيف حاجة</button>' +
+    (list.length ? '<div style="margin-top:12px">' + list.map(i =>
+      '<div class="card" style="margin-bottom:10px"><div class="row-between"><div class="tiny dim">' +
+      (SHARED_KINDS.filter(k => k[0] === i.kind)[0] || [0, i.kind])[1] + ' · ' + who(i.created_by) + ' · ' + fmtDateShort(localDate(i.at)) + '</div>' +
+      (mine(i.created_by) ? '<button class="btn-quiet" data-act="shared-del" data-id="' + i.id + '">حذف</button>' : '') + '</div>' +
+      (i.title ? '<div class="h3" style="margin-top:6px">' + esc(i.title) + '</div>' : '') +
+      (i.body ? '<p class="small" style="line-height:1.95;margin-top:4px">' + esc(i.body) + '</p>' : '') +
+      '</div>').join('') + '</div>'
+      : '<div class="card"><div class="empty"><div class="empty-title">لسه مفيش حاجة هنا</div>' +
+        '<div class="empty-body">المساحة دي للاتنين: أهداف، تحديات، رسائل، ذكريات. أي حاجة تضيفها الطرف التاني بيشوفها.</div></div></div>') +
+    p2Note();
+}
+
+/* ---------- رسائل المفاجآت ---------- */
+function surpriseStatus(s) {
+  if (s.opened_at) return { label: 'اتفتحت', cls: 'tag-green' };
+  if (s.trigger_kind === 'date') {
+    if (!s.trigger_at) return { label: 'مستنية تاريخ', cls: '' };
+    const d = daysFromToday(s.trigger_at);
+    return d <= 0 ? { label: 'اتفكّت', cls: 'tag-amber' } : { label: 'بعد ' + d + ' يوم', cls: '' };
+  }
+  return { label: 'مرتبطة بشرط', cls: '' };
+}
+
+function viewSurprises() {
+  const isJana = S.profile.role === 'jana';
+  const list = S.surprises;
+  return p2Header('رسائل المفاجآت', 'star') +
+    (isJana
+      ? '<div class="card"><div class="h3">اكتبيها بنفسك</div>' +
+        '<div class="tiny dim" style="margin-top:6px;line-height:1.9">كل رسالة بتكتبيها انت وتحددي امتى تظهر. التطبيق مش بيكتب رسالة باسمك ولا بيبعتها لوحده.</div>' +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="surprise-new">' + ic('plus') + ' رسالة جديدة</button></div>'
+      : '<div class="card"><div class="h3">رسائل من چنى</div>' +
+        '<div class="tiny dim" style="margin-top:6px;line-height:1.9">الرسائل دي بتظهر لما شرطها يتحقق — مش قبل كده. لو مفيش حاجة ظاهرة، يعني لسه.</div></div>') +
+    (list.length ? list.map(s => {
+      const st = surpriseStatus(s);
+      const locked = !isJana && !s.opened_at && st.label !== 'اتفكّت';
+      return '<div class="card" style="margin-bottom:10px">' +
+        '<div class="row-between"><div class="tiny dim">' + (s.trigger_kind === 'date' ? (s.trigger_at ? 'بتاريخ ' + fmtDateShort(s.trigger_at) : 'تاريخ مش محدد') :
+          s.trigger_kind === 'goal_done' ? 'لما تحقق هدف' : s.trigger_kind === 'swim_skill' ? 'لما تخلص مهارة سباحة' :
+          s.trigger_kind === 'badge' ? 'لما توصل إنجاز' : 'تفتحها بنفسك') + '</div>' +
+        '<span class="tag ' + st.cls + '">' + st.label + '</span></div>' +
+        (isJana || s.opened_at || st.label === 'اتفكّت'
+          ? '<p class="small" style="line-height:1.95;margin-top:8px">' + esc(s.body) + '</p>' +
+            (s.audio_path ? '<div style="margin-top:10px"><button class="btn btn-ghost btn-block" data-act="surprise-play" data-id="' + s.id + '">' + ic('bell') + ' شغّل الرسالة الصوتية</button></div>' : '')
+          : '<div class="card card-flat" style="margin-top:10px"><div class="tiny dim">الرسالة لسه مخفية — بتظهر لما شرطها يتحقق.</div></div>') +
+        (isJana ? '<div class="row" style="gap:8px;margin-top:10px">' +
+          '<button class="btn btn-ghost grow" data-act="surprise-edit" data-id="' + s.id + '">تعديل</button>' +
+          '<button class="btn btn-ghost grow" data-act="surprise-preview" data-id="' + s.id + '">معاينة</button>' +
+          '<button class="btn btn-danger grow" data-act="surprise-del-ask" data-id="' + s.id + '">حذف</button></div>' : '') +
+        (!isJana && !s.opened_at && st.label === 'اتفكّت' ? '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="surprise-open" data-id="' + s.id + '">افتح الرسالة</button>' : '') +
+        (!isJana && s.opened_at ? '<div class="tiny dim" style="margin-top:8px">اتفتحت ' + fmtDateShort(localDate(s.opened_at)) + '</div>' : '') +
+        '</div>';
+    }).join('') : '<div class="card"><div class="empty"><div class="empty-title">مفيش رسائل لسه</div>' +
+      '<div class="empty-body">' + (isJana ? 'اكتبي أول رسالة وحددي امتى تظهر.' : 'لسه مفيش رسالة اتفكّت.') + '</div></div></div>') +
+    p2Note();
+}
+
+
+/* ---------- تسجيل صوتي حقيقي (MediaRecorder) ---------- */
+async function startRec() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    toast('جهازك أو المتصفح مش بيدعم التسجيل', 'bad'); return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mr = new MediaRecorder(stream);
+    const rec = { mr: mr, stream: stream, chunks: [], start: Date.now() };
+    mr.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+    mr.onstop = () => {
+      rec.stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(rec.chunks, { type: mr.mimeType || 'audio/webm' });
+      S.recBlob = blob;
+      S.recSeconds = Math.max(1, Math.round((Date.now() - rec.start) / 1000));
+      S.recUrl = URL.createObjectURL(blob);
+      S.recording = false;
+      openSheet(sheetSurprise(S.editingSurprise));
+      toast('اتسجلت ' + S.recSeconds + ' ثانية');
+    };
+    mr.start();
+    S.recording = true; S.rec = rec;
+    openSheet(sheetSurprise(S.editingSurprise));
+  } catch (e) {
+    toast('مفيش إذن للمايك: ' + ((e && e.message) || 'مرفوض'), 'bad');
+  }
+}
+
+function stopRec() {
+  if (S.rec && S.rec.mr && S.rec.mr.state !== 'inactive') S.rec.mr.stop();
+}
+
+async function uploadAudio(path, blob) {
+  await ensureToken();
+  const token = S.session && S.session.access_token;
+  const res = await fetch(base() + '/storage/v1/object/surprises/' + path, {
+    method: 'POST',
+    headers: { apikey: anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'audio/webm', 'x-upsert': 'false' },
+    body: blob
+  });
+  if (!res.ok) {
+    let msg = '';
+    try { msg = await res.text(); } catch (e) {}
+    throw new Error('رفع الصوت فشل (' + res.status + '): ' + (msg || '').slice(0, 200));
+  }
+}
+
+async function playSurpriseAudio(id) {
+  const s = S.surprises.filter(x => x.id === id)[0];
+  if (!s || !s.audio_path) { toast('مفيش صوت على الرسالة دي', 'bad'); return; }
+  try {
+    await ensureToken();
+    const res = await fetch(base() + '/storage/v1/object/sign/surprises/' + s.audio_path, {
+      method: 'POST',
+      headers: { apikey: anonKey(), Authorization: 'Bearer ' + S.session.access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 3600 })
+    });
+    if (!res.ok) throw new Error('رابط التشغيل فشل (' + res.status + ')');
+    const j = await res.json();
+    const url = base() + '/storage/v1' + (j.signedURL || j.signedUrl || '');
+    const audio = new Audio(url);
+    audio.play().catch(e => toast('المتصفح منع التشغيل — اضغط تاني', 'bad'));
+  } catch (e) {
+    toast((e && e.message) || 'مش قادرين نشغل الصوت', 'bad');
+  }
+}
+
+/* ---------- شيت المفاجأة (كتابة + تسجيل) ---------- */
+function sheetSurprise(editing) {
+  const s = editing || {};
+  const triggers = [['task_done', 'لما يخلص مهمة معيّنة'], ['all_tasks_day', 'لما يخلص مهام يوم كامل'],
+    ['week_gym', 'أول أسبوع في الجيم'], ['swim_skill', 'لما يخلص مهارة سباحة'],
+    ['goal_done', 'لما يحقق هدف'], ['badge', 'لما يوصل إنجاز'],
+    ['date', 'بتاريخ محدد'], ['manual', 'أنا اللي أفتحها']];
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">' + (s.id ? 'تعديل الرسالة' : 'رسالة جديدة') + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="surprise" data-id="' + (s.id || '') + '" class="stack">' +
+      '<div class="field"><label>الرسالة</label><textarea class="textarea" name="body" rows="5" maxlength="2000" required placeholder="اكتبيها بكلامك…">' + esc(s.body || '') + '</textarea></div>' +
+      '<div class="field"><label>تظهر امتى؟</label><select class="select" name="trigger_kind">' +
+        triggers.map(t => '<option value="' + t[0] + '"' + ((s.trigger_kind || 'date') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>التاريخ (لو اخترتي بتاريخ)</label><input class="input" type="date" name="trigger_at" value="' + esc(s.trigger_at || '') + '"></div>' +
+      '<div class="field"><label>الشرط بالاسم (اختياري)</label><input class="input" name="trigger_ref" maxlength="120" placeholder="مثال: شهادة الإنقاذ" value="' + esc(s.trigger_ref || '') + '"></div>' +
+      '<div class="field"><label>رسالة صوتية (اختياري)</label>' +
+        (S.recording
+          ? '<button type="button" class="btn btn-danger btn-block" data-act="rec-stop">وقف التسجيل</button>'
+          : '<button type="button" class="btn btn-ghost btn-block" data-act="rec-start">' + ic('bell') + ' سجّلي صوتك</button>') +
+        (S.recUrl ? '<div class="tiny dim" style="margin-top:8px">فيه تسجيل جاهز (' + (S.recSeconds || 0) + ' ثانية) · <a href="' + S.recUrl + '" target="_blank" rel="noopener" style="color:var(--green)">اسمعيه</a> · <button type="button" class="btn-quiet" data-act="rec-clear">امسحي</button></div>' : '') +
+        (s.audio_path && !S.recUrl ? '<div class="tiny dim" style="margin-top:8px">الرسالة دي فيها صوت محفوظ بالفعل.</div>' : '') +
+        '<div class="hint">التسجيل بيتم من مايك جهازك وبيرفع لمساحة تخزين خاصة في مشروعك. لو الرفع فشل، هيظهرلك الخطأ وهتتسجل الرسالة من غير صوت.</div>' +
+      '</div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ الرسالة</button>' +
+    '</form></div></div>';
+}
+
+/* ---------- لوحة چنى ---------- */
+function viewJanaDashboard() {
+  const p = pointsBreakdown();
+  const l = levelOf(p.total);
+  const sharedRecent = S.shared.slice(0, 3);
+  const swimDone = SWIM_GROUPS.reduce((a, g) => a + g.items.filter(it => swimState(it[0]) === 'done').length, 0);
+  const swimAll = SWIM_GROUPS.reduce((a, g) => a + g.items.length, 0);
+  const stagesDone = S.stages.filter(s => s.status === 'done').length;
+  const week = weekSessions(0);
+  const prayerDays = S.prayers.filter(x => x.log_date === todayISO() && x.status !== 'missed').length;
+  const surprisesOpen = S.surprises.filter(s => s.opened_at).length;
+  const noShare = !S.sharing || (!S.sharing.share_goals && !S.sharing.share_tasks && !S.sharing.share_fitness &&
+    !S.sharing.share_deen && !S.sharing.share_career && !S.sharing.share_project && !S.sharing.share_learning && !S.sharing.share_reading);
+
+  const stat = (k, v, s) => '<div class="p2-stat"><div class="p2-stat-v">' + v + '</div><div class="p2-stat-k">' + k + '</div>' + (s ? '<div class="tiny dim">' + s + '</div>' : '') + '</div>';
+
+  return '<div class="p2-head"><div><div class="kicker">لوحة چنى</div><div class="h1">' + greeting(S.profile.display_name) + '</div></div>' +
+    '<div class="p2-head-ic">' + ic('heart') + '</div></div>' +
+    (noShare
+      ? '<div class="card"><div class="h3">أحمد لسه مختارش يشارك حاجة</div>' +
+        '<p class="small muted" style="line-height:1.9;margin-top:6px">المشاركة بتتفعّل منه هو بس، وممكن يقفلها في أي وقت. أول ما يفعّلها هتلاقي هنا ملخص رحلته — بس اللي يختار يشاركه.</p></div>'
+      : '<div class="card"><div class="card-title">' + ic('chart') + ' آخر 7 أيام</div>' +
+        '<div class="p2-grid3" style="margin-top:10px">' +
+          stat('جلسات تمرين', String(week.length)) +
+          stat('مهارات سباحة', swimDone + '/' + swimAll) +
+          stat('صلوات مسجلة النهاردة', prayerDays + '/5') +
+        '</div>' +
+        '<div class="p2-grid3" style="margin-top:10px">' +
+          stat('مراحل المشروع', stagesDone + '/15') +
+          stat('نقاطه', String(p.total), l.name) +
+          stat('طلبات شغل', String(S.apps.length)) +
+        '</div></div>') +
+
+    '<div class="card"><div class="card-title">' + ic('star') + ' أهدافه</div>' +
+      (S.goals.length ? '<div class="p2-list" style="margin-top:6px">' + S.goals.slice(0, 5).map(g => {
+        const pr = S.progress[g.id] || { total: 0, done: 0 };
+        const pct = pr.total ? Math.round(pr.done * 100 / pr.total) : 0;
+        return '<div class="p2-li"><div><div class="p2-ex">' + esc(g.title) + '</div>' +
+          '<div class="tiny dim">' + (g.status === 'done' ? 'اتحقق ✓' : (pr.total ? pr.done + ' من ' + pr.total + ' مهمة' : 'مفيش مهام لسه')) + '</div></div>' +
+          '<span class="tag ' + (g.status === 'done' ? 'tag-green' : '') + '">' + (g.status === 'done' ? 'تم' : pct + '%') + '</span></div>';
+      }).join('') + '</div>' : '<div class="tiny dim" style="margin-top:6px">لسه مفيش أهداف متشاركة.</div>') +
+    '</div>' +
+
+    '<div class="card"><div class="card-title">' + ic('heart') + ' سانديه</div>' +
+      '<div class="p2-grid3" style="margin-top:8px">' +
+        '<button class="shortcut" data-act="jana-encourage">' + ic('heart') + '<span>تشجيع</span></button>' +
+        '<button class="shortcut" data-act="jana-suggest-task">' + ic('plus') + '<span>اقترحي مهمة</span></button>' +
+        '<button class="shortcut" data-act="jana-challenge">' + ic('target') + '<span>تحدي أسبوعي</span></button>' +
+      '</div>' +
+      '<div class="p2-grid3" style="margin-top:8px">' +
+        '<button class="shortcut" data-act="jana-share-goal">' + ic('star') + '<span>شاركي هدف</span></button>' +
+        '<button class="shortcut" data-act="jana-celebrate">' + ic('sparkle') + '<span>احتفلي</span></button>' +
+        '<button class="shortcut" data-act="nav" data-route="surprises">' + ic('star') + '<span>المفاجآت</span></button>' +
+      '</div>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="nav" data-route="shared">' + ic('target') + ' تحدي الأسبوع المشترك</button>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="nav" data-route="reading">' + ic('book') + ' الكتاب اللي بنقراه مع بعض</button>' +
+      '<div class="tiny dim" style="margin-top:10px">أي مهمة تبعتّيها بتوصله كمقترح — يقبلها أو يعدلها أو يرفضها، ومكتوب عليها إنها منك.</div>' +
+    '</div>' +
+
+    (sharedRecent.length ? '<div class="card"><div class="card-title">' + ic('heart') + ' بينا</div>' +
+      '<div class="p2-list" style="margin-top:6px">' + sharedRecent.map(i =>
+        '<div class="p2-li"><div><div class="p2-ex">' + esc(i.title || (SHARED_KINDS.filter(k => k[0] === i.kind)[0] || [0, ''])[1]) + '</div>' +
+        '<div class="tiny dim">' + fmtDateShort(localDate(i.at)) + (i.created_by === S.profile.id ? ' · منك' : ' · منه') + '</div></div></div>').join('') + '</div>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="nav" data-route="shared">افتحي «أنا وأحمد»</button></div>' : '') +
+
+    '<div class="card"><div class="row-between"><div class="card-title">' + ic('star') + ' مفاجآتك</div>' +
+      '<div class="tiny dim">' + surprisesOpen + ' اتفتحت</div></div>' +
+      '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="surprise-new">' + ic('plus') + ' رسالة جديدة</button>' +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="nav" data-route="surprises">كل الرسائل</button></div>' +
+    p2Note();
+}
+
+/* ---------- الرئيسية: خطوة واحدة + يوم تقيل ---------- */
+function homeExtras() {
+  const checkins = checkinCards();
+  const os = oneStepToday();
+  const p = pointsBreakdown();
+  const l = levelOf(p.total);
+  return checkins + '<div class="card card-hero" style="margin-bottom:12px">' +
+    '<div class="row-between"><div class="kicker">خطوة واحدة النهاردة</div>' +
+    '<button class="btn-quiet" data-act="points-open">' + ic('star') + ' ' + p.total + '</button></div>' +
+    '<div class="h2" style="margin-top:6px;line-height:1.6">' + esc(os.step.label) + '</div>' +
+    '<div class="tiny dim" style="margin-top:4px">' + esc(os.step.why) + '</div>' +
+    '<div class="row" style="gap:8px;margin-top:12px">' +
+      '<button class="btn btn-primary grow" data-act="one-step-go" data-route="' + os.step.route + '">يلا</button>' +
+      (os.rest ? '<button class="btn btn-ghost grow" data-act="nav" data-route="tasks">شوف الباقي (' + os.rest + ')</button>' : '') +
+    '</div>' +
+    '<div class="tiny dim" style="margin-top:10px">' + l.name + ' · ' + (l.next ? 'فاضل ' + l.toNext + ' نقطة للمستوى الجاي' : 'وصلت آخر مستوى') + '</div>' +
+  '</div>' +
+  '<div class="row-between" style="margin-bottom:12px">' +
+    '<button class="btn btn-ghost btn-sm" data-act="heavy-toggle">' + (isHeavyToday() ? 'رجّع اليوم عادي' : 'النهاردة يوم تقيل') + '</button>' +
+    '<button class="btn btn-ghost btn-sm" data-act="assistant-open">' + ic('sparkle') + ' المساعد</button>' +
+  '</div>' +
+  '<div class="row" style="gap:8px;margin-bottom:12px">' +
+    '<button class="btn btn-ghost btn-sm grow" data-act="nav" data-route="notes">' + ic('lock') + ' المساحة الخاصة</button>' +
+    '<button class="btn btn-ghost btn-sm grow" data-act="nav" data-route="shared">' + ic('heart') + ' أنا وأحمد</button>' +
+    '<button class="btn btn-ghost btn-sm grow" data-act="nav" data-route="weekly">' + ic('moon') + ' وقفة الأسبوع</button>' +
+  '</div>';
+}
+
+function viewHeavyHome() {
+  const times = prayerTimesToday();
+  return '<div class="p2-head"><div><div class="kicker">النهاردة خفيف</div><div class="h1">' + greeting(S.profile.display_name) + '</div></div>' +
+    '<div class="p2-head-ic">' + ic('moon') + '</div></div>' +
+    '<div class="card">' +
+      '<div class="h3" style="line-height:1.9">مفيش حاجة مستعجلة النهاردة.</div>' +
+      '<p class="small muted" style="line-height:1.95;margin-top:8px">انت قلت إن النهاردة يوم تقيل، فالتطبيق شال المهام من قدامك. مفيش نقاط بتنقص، ومفيش يوم بيتكسر، ومفيش حاجة هتقول إنك اتأخرت.</p>' +
+      '<p class="small muted" style="line-height:1.95;margin-top:8px">لو حبيت تعمل حاجة صغيرة: كوباية مية، أو صفحتين قرآن، أو تقعد دقيقة تسجل يومك. ولو مش قادر، يبقى خلاص.</p>' +
+      '<button class="btn btn-primary btn-block" style="margin-top:12px" data-act="heavy-toggle">رجّع اليوم عادي</button>' +
+    '</div>' +
+    (times ? '<div class="card"><div class="card-title">' + ic('clock') + ' مواقيت النهاردة</div>' +
+      '<div class="prayer-grid" style="margin-top:8px">' + ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map(k =>
+        '<div class="prayer-cell"><div class="prayer-name">' + PRAYER_LABELS[k] + '</div><div class="num">' + (times[k] ? times[k].text : '—') + '</div></div>').join('') + '</div></div>' : '') +
+    '<div class="shortcut-grid" style="margin-top:12px">' +
+      '<button class="shortcut" data-act="nav" data-route="deen">' + ic('moon') + '<span>الدين</span></button>' +
+      '<button class="shortcut" data-act="nav" data-route="reports">' + ic('chart') + '<span>التقارير</span></button>' +
+      '<button class="shortcut" data-act="assistant-open">' + ic('sparkle') + '<span>المساعد</span></button>' +
+      '<button class="shortcut" data-act="nav" data-route="shared">' + ic('heart') + '<span>أنا وأحمد</span></button>' +
+    '</div>';
+}
+
+function sheetPoints() {
+  const p = pointsBreakdown();
+  const l = levelOf(p.total);
+  const bs = badges();
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">نقاطك</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    '<div class="card"><div class="row-between"><div><div class="tiny dim">مستواك</div><div class="h2">' + l.name + '</div></div>' +
+    '<div class="p2-pct">' + p.total + '</div></div>' +
+    '<div class="bar" style="margin-top:10px"><div class="bar-fill" style="width:' + l.pct + '%"></div></div>' +
+    '<div class="tiny dim" style="margin-top:8px">' + (l.next ? 'فاضل ' + l.toNext + ' نقطة لمستوى «' + l.next.name + '»' : 'انت في آخر مستوى') + '</div></div>' +
+    '<div class="card" style="margin-top:10px"><div class="card-title">النقاط جاية من إيه</div>' +
+      (p.parts.length ? '<div class="p2-list" style="margin-top:6px">' + p.parts.map(x =>
+        '<div class="p2-li"><span class="p2-ex" style="font-weight:400">' + esc(x[0]) + ' (' + x[1] + ')</span><span class="tag">' + x[2] + '</span></div>').join('') + '</div>'
+        : '<div class="tiny dim" style="margin-top:6px">لسه مفيش نقاط. أي خطوة صغيرة بتتحسب.</div>') +
+      '<div class="tiny dim" style="margin-top:10px">النقاط بتزيد بس ومبتنقصش أبدًا. الراحة أو المرض أو يوم من غير تسجيل مش بينقصوا حاجة.</div></div>' +
+    '<div class="card" style="margin-top:10px"><div class="card-title">أوسمة</div>' +
+      '<div class="p2-list" style="margin-top:6px">' + bs.map(b =>
+        '<div class="p2-li"><div><div class="p2-ex" style="font-weight:' + (b.got ? '600' : '400') + '">' + esc(b.title) + '</div>' +
+        (b.got ? '' : '<div class="tiny dim">' + esc(b.hint) + '</div>') + '</div>' +
+        '<span class="tag ' + (b.got ? 'tag-green' : '') + '">' + (b.got ? '✓' : '—') + '</span></div>').join('') + '</div></div>' +
+    '</div></div>';
+}
+
+
+/* ---------- المفاجآت: تتفتح واحدة واحدة ---------- */
+function surpriseConditionText(s) {
+  const t = { date: 'تاريخ', goal_done: 'هدف', swim_skill: 'مهارة سباحة', badge: 'إنجاز', manual: 'يدوي',
+    task_done: 'مهمة', all_tasks_day: 'يوم مهام كامل', week_gym: 'أسبوع في الجيم' }[s.trigger_kind] || 'شرط';
+  return t + (s.trigger_ref ? ': ' + s.trigger_ref : '');
+}
+
+function surpriseState(s) {
+  if (s.opened_at) return 'opened';
+  if (s.trigger_kind === 'manual') return 'sealed';
+  if (s.trigger_kind === 'date') {
+    return (s.trigger_at && daysFromToday(s.trigger_at) <= 0) ? 'ready' : 'sealed';
+  }
+  // الشروط اللي بتتحقق من البيانات: السيرفر بيبعتها لمالكها بس لو اتفكّت
+  return 'ready';
+}
+
+function surpriseQueue() {
+  const ready = S.surprises.filter(s => surpriseState(s) === 'ready')
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const sealed = S.surprises.filter(s => surpriseState(s) === 'sealed');
+  const opened = S.surprises.filter(s => surpriseState(s) === 'opened');
+  return { next: ready[0] || null, rest: ready.slice(1), sealed: sealed, opened: opened };
+}
+
+function viewSurprises() {
+  const isJana = S.profile.role === 'jana';
+  const q = surpriseQueue();
+  if (isJana) {
+    return p2Header('رسائل المفاجآت', 'star') +
+      '<div class="card"><div class="h3">اكتبيها بنفسك، وتظهر واحدة واحدة</div>' +
+        '<div class="tiny dim" style="margin-top:6px;line-height:1.9">كل رسالة ليها شرط انت بتحدديه. الرسالة بتفضل مقفولة لحد ما الشرط يتحقق، ولما يتفتح أكتر من واحدة في نفس الوقت، التطبيق بيوري واحدة بس — والباقي بيستنى دوره عشان الحكاية تفضل مفتوحة.</div>' +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="surprise-new">' + ic('plus') + ' رسالة جديدة</button></div>' +
+      (S.surprises.length ? S.surprises.map(s => {
+        const st = surpriseStatus(s);
+        return '<div class="card" style="margin-bottom:10px">' +
+          '<div class="row-between"><div class="tiny dim">' + esc(surpriseConditionText(s)) + '</div>' +
+          '<span class="tag ' + st.cls + '">' + st.label + '</span></div>' +
+          '<p class="small" style="line-height:1.95;margin-top:8px">' + esc(s.body) + '</p>' +
+          (s.audio_path ? '<div class="tiny dim" style="margin-top:6px">' + ic('bell') + ' فيها رسالة صوتية</div>' : '') +
+          '<div class="row" style="gap:8px;margin-top:10px">' +
+            '<button class="btn btn-ghost grow" data-act="surprise-edit" data-id="' + s.id + '">تعديل</button>' +
+            '<button class="btn btn-ghost grow" data-act="surprise-preview" data-id="' + s.id + '">معاينة</button>' +
+            '<button class="btn btn-danger grow" data-act="surprise-del-ask" data-id="' + s.id + '">حذف</button></div>' +
+          '</div>';
+      }).join('') : '<div class="card"><div class="empty"><div class="empty-title">مفيش رسائل لسه</div>' +
+        '<div class="empty-body">اكتبي أول رسالة واختاري الشرط اللي تظهر عنده.</div></div></div>') +
+      p2Note();
+  }
+
+  return p2Header('رسائل من چنى', 'star') +
+    (q.next
+      ? '<div class="card card-hero"><div class="kicker">رسالة اتفكّت</div>' +
+        '<p class="small" style="line-height:1.95;margin-top:8px">' + esc(q.next.body) + '</p>' +
+        (q.next.audio_path ? '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="surprise-play" data-id="' + q.next.id + '">' + ic('bell') + ' اسمع صوتها</button>' : '') +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" data-act="surprise-open" data-id="' + q.next.id + '">خلصت — احفظها</button></div>'
+      : '<div class="card"><div class="h3">مفيش رسالة مفتوحة دلوقتي</div>' +
+        '<p class="small muted" style="line-height:1.9;margin-top:6px">الرسائل بتظهر لما تعمل حاجة معينة — مش كلها مرة واحدة.</p></div>') +
+    (q.sealed.length
+      ? '<div class="card card-flat"><div class="card-title">' + ic('lock') + ' فيه ' + q.sealed.length + ' رسالة مستنية</div>' +
+        '<div class="p2-list" style="margin-top:6px">' + q.sealed.map(s =>
+          '<div class="p2-li"><span class="p2-ex" style="font-weight:400;color:var(--muted)">رسالة مقفولة — ' + esc(surpriseConditionText(s)) + '</span><span class="tag">مقفولة</span></div>').join('') + '</div>' +
+        '<div class="tiny dim" style="margin-top:8px">مش هنقولك مكتوب فيها إيه. بس هي هناك، ومستنية الخطوة اللي بعدها.</div></div>'
+      : '') +
+    (q.rest.length ? '<div class="tiny dim" style="text-align:center;margin:10px 0">فيه ' + q.rest.length + ' رسالة كمان اتفكّت وهتظهر بعد اللي فوق.</div>' : '') +
+    (q.opened.length ? '<div class="card"><div class="card-title">' + ic('star') + ' رسايل قديمة</div>' +
+      '<div class="p2-list" style="margin-top:6px">' + q.opened.map(s =>
+        '<div class="p2-li" style="align-items:flex-start"><div><div class="small" style="line-height:1.9">' + esc(s.body.slice(0, 90)) + (s.body.length > 90 ? '…' : '') + '</div>' +
+        '<div class="tiny dim">' + fmtDateShort(localDate(s.opened_at)) + '</div></div>' +
+        (s.audio_path ? '<button class="btn-quiet" data-act="surprise-play" data-id="' + s.id + '">اسمع</button>' : '') + '</div>').join('') + '</div></div>' : '') +
+    p2Note();
+}
+
+/* ---------- عمليات المرحلة التالتة ---------- */
+Object.assign(ACTIONS, {
+  'career-tab': el => { S.careerTab = el.dataset.t; render(); },
+  'career-edit': () => openSheet(sheetCareer()),
+  'cert-new': () => openSheet(sheetCert()),
+  'cert-del-ask': el => openSheet(sheetConfirm('حذف الشهادة؟', 'هتتشال من ملفك وسيرتك.', 'احذف', 'cert-del', el.dataset.id)),
+  'cert-del': async el => { if (!canWrite()) return; await db.remove('certificates', 'id=eq.' + el.dataset.id); await loadPhase34(); closeSheet(); render(); },
+  'exp-new': () => openSheet(sheetExp()),
+  'exp-del-ask': el => openSheet(sheetConfirm('حذف الخبرة؟', 'هتتشال من سيرتك.', 'احذف', 'exp-del', el.dataset.id)),
+  'exp-del': async el => { if (!canWrite()) return; await db.remove('experiences', 'id=eq.' + el.dataset.id); await loadPhase34(); closeSheet(); render(); },
+  'centre-new': () => openSheet(sheetCentre()),
+  'centre-del-ask': el => openSheet(sheetConfirm('حذف المركز؟', 'هيتشال من قايمتك.', 'احذف', 'centre-del', el.dataset.id)),
+  'centre-del': async el => { if (!canWrite()) return; await db.remove('target_centres', 'id=eq.' + el.dataset.id); await loadPhase34(); closeSheet(); render(); },
+  'app-new': () => openSheet(sheetApp()),
+  'app-cycle': async el => {
+    if (!canWrite()) return;
+    const a = S.apps.filter(x => x.id === el.dataset.id)[0];
+    if (!a) return;
+    const order = ['preparing', 'sent', 'interview', 'offer', 'rejected', 'closed'];
+    const next = order[(order.indexOf(a.status) + 1) % order.length];
+    await db.update('applications', 'id=eq.' + a.id, { status: next });
+    a.status = next; render(); toast('الحالة: ' + next);
+  },
+  'iview-edit': el => openSheet(sheetIview(el.dataset.k)),
+  'cv-copy': () => {
+    const t = cvText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(() => toast('اتنسخت ✓'), () => toast('مش قادر أنسخ — اختار النص بإيدك', 'bad'));
+    } else toast('مش قادر أنسخ — اختار النص بإيدك', 'bad');
+  },
+
+  'proj-tab': el => { S.projTab = el.dataset.t; render(); },
+  'stage-open': el => openSheet(sheetStage(Number(el.dataset.n))),
+  'ptask-new': el => openSheet(
+    '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+      '<div class="row-between" style="margin-bottom:14px"><div class="h2">مهمة في المرحلة</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+      '<form data-form="ptask" data-n="' + (el.dataset.n || '') + '">' +
+        '<div class="field"><label>المهمة</label><input class="input" name="title" required maxlength="300"></div>' +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" type="submit" data-busy>حفظ</button>' +
+      '</form></div></div>'),
+  'ptask-toggle': async el => {
+    if (!canWrite()) return;
+    const t = S.ptasks.filter(x => x.id === el.dataset.id)[0];
+    if (!t) return;
+    await db.update('project_tasks', 'id=eq.' + t.id, { done: !t.done });
+    t.done = !t.done; render();
+    if (S.sheet) openSheet(sheetStage(Number(t.stage_n)));
+  },
+  'ptask-del': async el => {
+    if (!canWrite()) return;
+    const t = S.ptasks.filter(x => x.id === el.dataset.id)[0];
+    await db.remove('project_tasks', 'id=eq.' + el.dataset.id);
+    S.ptasks = S.ptasks.filter(x => x.id !== el.dataset.id);
+    render(); if (t && S.sheet) openSheet(sheetStage(Number(t.stage_n)));
+  },
+  'cost-new': el => {
+    const kind = el.dataset.kind || 'fixed';
+    const cats = COST_CATEGORIES[kind] || [];
+    openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+      '<div class="row-between" style="margin-bottom:14px"><div class="h2">بند تكلفة</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+      '<form data-form="cost" data-kind="' + kind + '" class="stack">' +
+        '<div class="field"><label>البند</label><input class="input" name="title" required maxlength="200" list="cost-cats"></div>' +
+        '<datalist id="cost-cats">' + cats.map(c => '<option value="' + esc(c) + '"></option>').join('') + '</datalist>' +
+        '<div class="field"><label>المبلغ الشهري/المرة (جنيه)</label><input class="input" type="number" name="amount" min="0" step="0.5" required></div>' +
+        '<div class="hint">الأرقام دي انت اللي بتدخلها من السوق. التطبيق مش بيفترض سعر.</div>' +
+        '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button>' +
+      '</form></div></div>');
+  },
+  'cost-del': async el => {
+    if (!canWrite()) return;
+    await db.remove('cost_items', 'id=eq.' + el.dataset.id);
+    await loadPhase34(); render();
+  },
+  'rev-edit': () => {
+    const r = S.rev || {};
+    openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+      '<div class="row-between" style="margin-bottom:14px"><div class="h2">أرقام الإيراد</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+      '<form data-form="rev" class="stack">' +
+        '<div class="field"><label>سعر الحصة (جنيه)</label><input class="input" type="number" name="price_per_session" min="0" step="0.5" value="' + (r.price_per_session || '') + '"></div>' +
+        '<div class="field"><label>عدد الحصص في الشهر</label><input class="input" type="number" name="sessions_per_month" min="0" value="' + (r.sessions_per_month || '') + '"></div>' +
+        '<div class="field"><label>إيراد تاني شهري</label><input class="input" type="number" name="other_income" min="0" step="0.5" value="' + (r.other_income || '') + '"></div>' +
+        '<div class="hint">تقديراتك انت. السوق بيتغير، فحدّثها لما تعرف الأسعار الحقيقية.</div>' +
+        '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button>' +
+      '</form></div></div>');
+  },
+  'alt-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">بديل</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="alt" class="stack">' +
+      '<div class="field"><label>البديل</label><input class="input" name="title" required maxlength="200"></div>' +
+      '<div class="field"><label>مميزاته</label><textarea class="textarea" name="pros" rows="2"></textarea></div>' +
+      '<div class="field"><label>عيوبه</label><textarea class="textarea" name="cons" rows="2"></textarea></div>' +
+      '<div class="field"><label>تقييمك من 10</label><input class="input" type="number" name="score" min="1" max="10"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'alt-del': async el => { if (!canWrite()) return; await db.remove('alternatives', 'id=eq.' + el.dataset.id); await loadPhase34(); render(); },
+  'dec-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">قرار</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="dec" class="stack">' +
+      '<div class="field"><label>القرار</label><input class="input" name="decision" required maxlength="300"></div>' +
+      '<div class="field"><label>سببه</label><textarea class="textarea" name="reason" rows="2"></textarea></div>' +
+      '<div class="field"><label>التاريخ</label><input class="input" type="date" name="decided_on" value="' + todayISO() + '"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'dec-del': async el => { if (!canWrite()) return; await db.remove('decisions', 'id=eq.' + el.dataset.id); await loadPhase34(); render(); },
+  'staff-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">شخص في الفريق</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="staff" class="stack">' +
+      '<div class="field"><label>الاسم</label><input class="input" name="name" required maxlength="120"></div>' +
+      '<div class="field"><label>الدور</label><input class="input" name="role" maxlength="120" placeholder="مثال: مدير المكان"></div>' +
+      '<div class="field"><label>مسؤول عن إيه</label><input class="input" name="responsibility" maxlength="200"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'staff-cycle': async el => {
+    if (!canWrite()) return;
+    const x = S.staff.filter(y => y.id === el.dataset.id)[0];
+    if (!x) return;
+    const order = ['proposed', 'active', 'left'];
+    const next = order[(order.indexOf(x.status) + 1) % order.length];
+    await db.update('staff', 'id=eq.' + x.id, { status: next });
+    x.status = next; render();
+  },
+
+  'cgoal-edit': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">هدف الفصل</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="cgoal" class="stack">' +
+      '<div class="field"><label>الفصل</label><input class="input" name="semester" maxlength="80" placeholder="مثال: الترم الأول 2027" value="' + esc((S.cgoal && S.cgoal.semester) || '') + '"></div>' +
+      '<div class="field"><label>هدفك</label><textarea class="textarea" name="body" rows="3">' + esc((S.cgoal && S.cgoal.body) || '') + '</textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'citem-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">حاجة في الكلية</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="citem" class="stack">' +
+      '<div class="field"><label>النوع</label><select class="select" name="kind">' +
+        '<option value="task">مهمة دراسية</option><option value="lecture">محاضرة</option><option value="exam">امتحان</option></select></div>' +
+      '<div class="field"><label>الاسم</label><input class="input" name="title" required maxlength="300"></div>' +
+      '<div class="field"><label>التاريخ والوقت</label><input class="input" type="datetime-local" name="at"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'citem-toggle': async el => {
+    if (!canWrite()) return;
+    const i = S.citems.filter(x => x.id === el.dataset.id)[0];
+    if (!i) return;
+    await db.update('college_items', 'id=eq.' + i.id, { done: !i.done });
+    i.done = !i.done; render();
+  },
+  'ach-new': el => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">إنجاز</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="ach" data-kind="' + (el.dataset.kind || 'general') + '" class="stack">' +
+      '<div class="field"><label>الإنجاز</label><input class="input" name="title" required maxlength="200"></div>' +
+      '<div class="field"><label>النوع</label><select class="select" name="kind">' +
+        [['general', 'عام'], ['study', 'دراسي'], ['career', 'مهني'], ['sport', 'رياضي'], ['deen', 'ديني'], ['project', 'المشروع'], ['personal', 'شخصي']].map(k =>
+          '<option value="' + k[0] + '"' + ((el.dataset.kind || 'general') === k[0] ? ' selected' : '') + '>' + k[1] + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>تفاصيل</label><input class="input" name="note" maxlength="200"></div>' +
+      '<div class="field"><label>التاريخ</label><input class="input" type="date" name="achieved_on" value="' + todayISO() + '"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+
+  'topic-open': el => openSheet(sheetTopic(el.dataset.k)),
+  'lesson-toggle': async el => {
+    if (!canWrite()) return;
+    const key = el.dataset.k + ':' + el.dataset.i;
+    const has = S.kprog.filter(p => p.lesson_key === key && p.done)[0];
+    if (has) {
+      await db.remove('knowledge_progress', 'lesson_key=eq.' + encodeURIComponent(key));
+      S.kprog = S.kprog.filter(p => p.lesson_key !== key);
+    } else {
+      await dbUpsert('knowledge_progress', { owner_id: S.profile.id, lesson_key: key, done: true, updated_at: new Date().toISOString() }, 'owner_id,lesson_key');
+      S.kprog.push({ lesson_key: key, done: true });
+    }
+    render(); openSheet(sheetTopic(el.dataset.k));
+  },
+  'quiz-start': el => { S.quizRun = { key: el.dataset.k, i: 0, show: false, score: 0, revealed: 0 }; openSheet(sheetQuiz()); },
+  'quiz-reveal': () => { const q = S.quizRun; if (!q) return; q.score += 1; q.show = true; openSheet(sheetQuiz()); },
+  'quiz-show': () => { const q = S.quizRun; if (!q) return; q.revealed += 1; q.show = true; openSheet(sheetQuiz()); },
+  'quiz-next': async () => {
+    const q = S.quizRun; if (!q) return;
+    const t = KNOWLEDGE_TOPICS.filter(x => x.key === q.key)[0];
+    q.i += 1; q.show = false;
+    if (q.i >= t.quiz.length) {
+      if (canWrite()) {
+        try { await db.insert('quiz_results', { owner_id: S.profile.id, topic_key: q.key, score: q.score, total: t.quiz.length }); S.quizzes.unshift({ topic_key: q.key, score: q.score, total: t.quiz.length }); } catch (e) {}
+      }
+    }
+    openSheet(sheetQuiz());
+  },
+  'quiz-close': () => { S.quizRun = null; closeSheet(); render(); },
+
+  'challenge-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">تحدي الأسبوع</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="challenge" class="stack">' +
+      '<div class="field"><label>التحدي</label><input class="input" name="title" required maxlength="300" placeholder="مثال: 3 تمارين في الأسبوع"></div>' +
+      '<div class="hint">اختار حاجة صغيرة تقدر تخلصها في أسبوع. تحدي مستحيل مش بيحفّز حد.</div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'challenge-toggle': async el => {
+    if (!canWrite()) return;
+    const c = S.challenges.filter(x => x.id === el.dataset.id)[0];
+    if (!c) return;
+    await db.update('challenges', 'id=eq.' + c.id, { done: !c.done });
+    c.done = !c.done; render();
+  },
+  'drill-toggle': async el => {
+    if (!canWrite()) return;
+    const k = el.dataset.k;
+    const has = S.drills.filter(d => d.drill_key === k && d.done_on === todayISO())[0];
+    if (has) {
+      await db.remove('drill_logs', 'drill_key=eq.' + k + '&done_on=eq.' + todayISO());
+      S.drills = S.drills.filter(d => !(d.drill_key === k && d.done_on === todayISO()));
+    } else {
+      await dbUpsert('drill_logs', { owner_id: S.profile.id, drill_key: k, done_on: todayISO() }, 'owner_id,drill_key,done_on');
+      S.drills.unshift({ drill_key: k, done_on: todayISO() });
+    }
+    render();
+  },
+  'drill-more': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">تدريبات عملية</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    '<div class="p2-list">' + DRILLS.map(d => {
+      const done = S.drills.filter(x => x.drill_key === d[0] && x.done_on === todayISO()).length > 0;
+      return '<button class="p2-check ' + (done ? 'is-done' : '') + '" data-act="drill-toggle" data-k="' + d[0] + '">' +
+        '<span class="p2-box">' + (done ? '✓' : '') + '</span><span class="p2-check-t">' + esc(d[1]) + '</span></button>';
+    }).join('') + '</div></div></div>'),
+  'skill-cycle': async el => {
+    if (!canWrite()) return;
+    const k = el.dataset.k;
+    const cur = skillState(k);
+    const next = cur === 'none' ? 'learning' : (cur === 'learning' ? 'good' : 'none');
+    await dbUpsert('growth_skills', { owner_id: S.profile.id, skill_key: k, status: next, updated_at: new Date().toISOString() }, 'owner_id,skill_key');
+    const row = S.gskills.filter(x => x.skill_key === k)[0];
+    if (row) row.status = next; else S.gskills.push({ skill_key: k, status: next });
+    render();
+  },
+
+  'read-yes': () => { local.set('readingAsked', todayISO()); openSheet(sheetReadLog((S.books.filter(b => b.status === 'reading')[0] || {}).id)); },
+  'read-no': () => { local.set('readingAsked', todayISO()); render(); toast('تمام، بكرة إن شاء الله'); },
+  'read-log': el => openSheet(sheetReadLog(el.dataset.id)),
+  'book-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">كتاب</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="book" class="stack">' +
+      '<div class="field"><label>الاسم</label><input class="input" name="title" required maxlength="200"></div>' +
+      '<div class="field"><label>المؤلف</label><input class="input" name="author" maxlength="120"></div>' +
+      '<div class="field"><label>عدد الصفحات</label><input class="input" type="number" name="total_pages" min="1" max="5000"></div>' +
+      '<div class="field"><label>مين أهداه</label><input class="input" name="gifted_by" maxlength="80" placeholder="چنى"></div>' +
+      '<div class="field"><label>الحالة</label><select class="select" name="status"><option value="reading">بقرأه</option><option value="next">جاي في القايمة</option></select></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'book-start': async el => {
+    if (!canWrite()) return;
+    await db.update('books', 'id=eq.' + el.dataset.id, { status: 'reading' });
+    await loadPhase34(); render(); toast('يلا بينا');
+  },
+
+  'shared-kind': el => { S.sharedKind = el.dataset.k; render(); },
+  'shared-new': () => openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">حاجة بينا</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="shared" class="stack">' +
+      '<div class="field"><label>النوع</label><select class="select" name="kind">' +
+        SHARED_KINDS.map(k => '<option value="' + k[0] + '">' + k[1] + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>العنوان</label><input class="input" name="title" maxlength="200"></div>' +
+      '<div class="field"><label>الكلام</label><textarea class="textarea" name="body" rows="4" maxlength="2000"></textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button></form></div></div>'),
+  'shared-del': async el => {
+    if (!canWrite()) return;
+    await db.remove('shared_items', 'id=eq.' + el.dataset.id);
+    await loadPhase34(); render();
+  },
+
+  'surprise-new': () => { S.editingSurprise = null; S.recUrl = null; S.recBlob = null; openSheet(sheetSurprise(null)); },
+  'surprise-edit': el => {
+    S.editingSurprise = S.surprises.filter(x => x.id === el.dataset.id)[0] || null;
+    S.recUrl = null; S.recBlob = null;
+    openSheet(sheetSurprise(S.editingSurprise));
+  },
+  'surprise-preview': el => {
+    const s = S.surprises.filter(x => x.id === el.dataset.id)[0];
+    if (!s) return;
+    openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+      '<div class="row-between" style="margin-bottom:10px"><div class="h2">معاينة</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+      '<div class="card card-hero"><div class="tiny dim">كده هتظهر لأحمد</div>' +
+      '<p class="small" style="line-height:1.95;margin-top:8px">' + esc(s.body) + '</p>' +
+      (s.audio_path ? '<div class="tiny dim" style="margin-top:8px">+ رسالة صوتية</div>' : '') + '</div></div></div>');
+  },
+  'surprise-del-ask': el => openSheet(sheetConfirm('حذف الرسالة؟', 'هتتشال نهائيًا.', 'احذف', 'surprise-del', el.dataset.id)),
+  'surprise-del': async el => {
+    if (!canWrite()) return;
+    await db.remove('surprises', 'id=eq.' + el.dataset.id);
+    await loadPhase34(); closeSheet(); render(); toast('اتحذفت');
+  },
+  'surprise-open': async el => {
+    if (!canWrite()) return;
+    await db.update('surprises', 'id=eq.' + el.dataset.id, { opened_at: new Date().toISOString() });
+    await loadPhase34(); render(); toast('اتحفظت ♥');
+  },
+  'surprise-play': el => playSurpriseAudio(el.dataset.id),
+  'rec-start': () => startRec(),
+  'rec-stop': () => stopRec(),
+  'rec-clear': () => { S.recUrl = null; S.recBlob = null; S.recSeconds = 0; openSheet(sheetSurprise(S.editingSurprise)); },
+
+  'assistant-open': () => { S.assistantReply = ''; S.assistantQ = ''; openSheet(sheetAssistant()); },
+  'assistant-ask': el => {
+    const a = assistantAnswer(el.dataset.q);
+    S.assistantQ = el.dataset.q; S.assistantReply = a ? a.reply : '';
+    openSheet(sheetAssistant());
+  },
+  'assist-settings': () => openSheet(sheetAssistSettings()),
+  'notif-permission': async () => {
+    if (!('Notification' in window)) { toast('المتصفح ده مش بيدعم الإشعارات', 'bad'); return; }
+    const p = await Notification.requestPermission();
+    if (p === 'granted') {
+      try { new Notification('أحمد', { body: 'الإشعارات شغالة — وهتظهر بس والتطبيق مفتوح.' }); } catch (e) {}
+      toast('اتفعّلت ✓');
+    } else toast('مرفوضة من المتصفح', 'bad');
+  },
+
+  'heavy-toggle': () => toggleHeavyDay(),
+  'points-open': () => openSheet(sheetPoints()),
+  'one-step-go': el => { closeSheet(); go(el.dataset.route); },
+
+  'jana-encourage': () => openSheet(janaForm('encouragement', 'رسالة تشجيع', 'اكتبي كلمة تشجعه')),
+  'jana-suggest-task': () => openSheet(janaTaskForm()),
+  'jana-challenge': () => openSheet(janaForm('challenge', 'تحدي أسبوعي', 'اقترحي تحدي صغير للأسبوع')),
+  'jana-share-goal': () => openSheet(janaForm('goal', 'هدف مشترك', 'اكتبي الهدف اللي تحبي تشاركوه')),
+  'jana-celebrate': () => openSheet(janaForm('celebration', 'احتفال', 'بنحتفل بإيه؟'))
+});
+
+
+/* ---------- شيتات مساعدة للوحة چنى ---------- */
+function janaForm(kind, title, hint) {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">' + esc(title) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="janaitem" data-kind="' + kind + '" class="stack">' +
+      '<div class="field"><label>' + esc(hint) + '</label><textarea class="textarea" name="body" rows="4" maxlength="1000" required></textarea></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>ابعتي</button>' +
+    '</form></div></div>';
+}
+
+function janaTaskForm() {
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">اقترحي مهمة</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="janatask" class="stack">' +
+      '<div class="field"><label>المهمة</label><input class="input" name="title" required maxlength="300" placeholder="مثال: تمرين 20 دقيقة"></div>' +
+      '<div class="field"><label>اليوم (اختياري)</label><input class="input" type="date" name="due_date"></div>' +
+      '<div class="hint">هتوصله كمقترح مكتوب عليه إنه منك — يقبله أو يعدله أو يرفضه، ومش بيتحسب عليه حاجة لو رفضه.</div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>ابعتي الاقتراح</button>' +
+    '</form></div></div>';
+}
+
+function sheetReadLog(bookId) {
+  const b = S.books.filter(x => x.id === bookId)[0] || {};
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">' + esc(b.title || 'قراءة') + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="readlog" data-id="' + (bookId || '') + '" class="stack">' +
+      '<div class="field"><label>كام صفحة قريت</label><input class="input" type="number" name="pages_read" min="0" max="2000" value="5"></div>' +
+      '<div class="field"><label>اقتباس عجبك</label><textarea class="textarea" name="quote" rows="2" maxlength="600"></textarea></div>' +
+      '<div class="field"><label>ملاحظة</label><textarea class="textarea" name="note" rows="2" maxlength="600"></textarea></div>' +
+      '<div class="field"><label>فايدة خدتها</label><input class="input" name="benefit" maxlength="300"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button>' +
+    '</form></div></div>';
+}
+
+/* ---------- معالجات النماذج ---------- */
+function formVals(form) {
+  const fd = new FormData(form);
+  const g = k => (fd.get(k) || '').toString().trim();
+  const num = k => { const v = parseFloat(g(k)); return isFinite(v) ? v : null; };
+  const int = k => { const v = parseInt(g(k), 10); return isFinite(v) ? v : null; };
+  return { g: g, num: num, int: int, fd: fd };
+}
+
+Object.assign(P2_FORMS, {
+  career: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('career_profile', { owner_id: S.profile.id, headline: v.g('headline') || null,
+      summary: v.g('summary') || null, city: v.g('city') || null, phone: v.g('phone') || null,
+      links: v.g('links') || null, updated_at: new Date().toISOString() }, 'owner_id');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظ ✓');
+  },
+  cert: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    if (!v.g('title')) { toast('اكتب اسم الشهادة', 'bad'); return; }
+    await db.insert('certificates', { owner_id: S.profile.id, title: v.g('title'), issuer: v.g('issuer') || null,
+      issued_on: v.g('issued_on') || null, expires_on: v.g('expires_on') || null, note: v.g('note') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضافت ✓');
+  },
+  exp: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('experiences', { owner_id: S.profile.id, role: v.g('role'), org: v.g('org') || null,
+      started_on: v.g('started_on') || null, ended_on: v.g('ended_on') || null, description: v.g('description') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضافت ✓');
+  },
+  centre: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('target_centres', { owner_id: S.profile.id, name: v.g('name'), area: v.g('area') || null,
+      phone: v.g('phone') || null, source_url: v.g('source_url') || null,
+      checked_on: v.g('checked_on') || null, notes: v.g('notes') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضاف ✓');
+  },
+  app: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('applications', { owner_id: S.profile.id, centre_name: v.g('centre_name'),
+      role: v.g('role') || null, applied_on: v.g('applied_on') || null, next_step: v.g('next_step') || null,
+      notes: v.g('notes') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضاف ✓');
+  },
+  iview: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const key = form.dataset.key;
+    await dbUpsert('interview_notes', { owner_id: S.profile.id, question_key: key, answer: v.g('answer') || null,
+      updated_at: new Date().toISOString() }, 'owner_id,question_key');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظت ✓');
+  },
+  stage: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const n = Number(form.dataset.n);
+    await dbUpsert('project_stages', { owner_id: S.profile.id, n: n, title: PROJECT_STAGES[n - 1],
+      status: v.g('status') || 'todo', target_date: v.g('target_date') || null,
+      note: v.g('note') || null, updated_at: new Date().toISOString() }, 'owner_id,n');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظت ✓');
+  },
+  ptask: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    if (!v.g('title')) return;
+    await db.insert('project_tasks', { owner_id: S.profile.id, stage_n: Number(form.dataset.n) || null, title: v.g('title') });
+    await loadPhase34();
+    const n = Number(form.dataset.n);
+    if (n) openSheet(sheetStage(n)); else { closeSheet(); render(); }
+    toast('اتضافت ✓');
+  },
+  cost: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('cost_items', { owner_id: S.profile.id, kind: form.dataset.kind || 'fixed',
+      title: v.g('title'), amount: v.num('amount') || 0 });
+    await loadPhase34(); closeSheet(); render();
+  },
+  rev: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('revenue_inputs', { owner_id: S.profile.id, price_per_session: v.num('price_per_session'),
+      sessions_per_month: v.int('sessions_per_month'), other_income: v.num('other_income') || 0,
+      updated_at: new Date().toISOString() }, 'owner_id');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظ ✓');
+  },
+  alt: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('alternatives', { owner_id: S.profile.id, title: v.g('title'), pros: v.g('pros') || null,
+      cons: v.g('cons') || null, score: v.int('score') });
+    await loadPhase34(); closeSheet(); render();
+  },
+  dec: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('decisions', { owner_id: S.profile.id, decision: v.g('decision'),
+      reason: v.g('reason') || null, decided_on: v.g('decided_on') || todayISO() });
+    await loadPhase34(); closeSheet(); render();
+  },
+  staff: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('staff', { owner_id: S.profile.id, name: v.g('name'), role: v.g('role') || null,
+      responsibility: v.g('responsibility') || null });
+    await loadPhase34(); closeSheet(); render();
+  },
+  cgoal: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('college_goal', { owner_id: S.profile.id, semester: v.g('semester') || null,
+      body: v.g('body') || null, updated_at: new Date().toISOString() }, 'owner_id');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظ ✓');
+  },
+  citem: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const at = v.g('at');
+    await db.insert('college_items', { owner_id: S.profile.id, kind: v.g('kind') || 'task',
+      title: v.g('title'), at: at ? new Date(at).toISOString() : null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضافت ✓');
+  },
+  ach: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('achievements', { owner_id: S.profile.id, title: v.g('title'), note: v.g('note') || null,
+      kind: v.g('kind') || 'general', achieved_on: v.g('achieved_on') || todayISO() });
+    await loadPhase34(); closeSheet(); render(); toast('مبروك ♥');
+  },
+  knote: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('knowledge_notes', { owner_id: S.profile.id, topic_key: form.dataset.k,
+      body: v.g('body') || null, updated_at: new Date().toISOString() }, 'owner_id,topic_key');
+    await loadPhase34(); toast('اتحفظت الملاحظات ✓');
+  },
+  challenge: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('challenges', { owner_id: S.profile.id, week_start: thisWeekStart(),
+      title: v.g('title'), created_by: S.profile.id });
+    await loadPhase34(); closeSheet(); render(); toast('اتحدد التحدي ✓');
+  },
+  readlog: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const bookId = form.dataset.id || (S.books.filter(b => b.status === 'reading')[0] || {}).id;
+    if (!bookId) { toast('ضيف كتاب الأول', 'bad'); return; }
+    await db.insert('reading_logs', { owner_id: S.profile.id, book_id: bookId, log_date: todayISO(),
+      pages_read: v.int('pages_read') || 0, note: v.g('note') || null, quote: v.g('quote') || null,
+      benefit: v.g('benefit') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتسجلت القراءة ✓');
+  },
+  book: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('books', { owner_id: S.profile.id, title: v.g('title'), author: v.g('author') || null,
+      total_pages: v.int('total_pages'), gifted_by: v.g('gifted_by') || null, status: v.g('status') || 'reading' });
+    await loadPhase34(); closeSheet(); render(); toast('اتضاف ✓');
+  },
+  shared: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('shared_items', { owner_id: sharedOwnerId(), created_by: S.profile.id,
+      kind: v.g('kind') || 'idea', title: v.g('title') || null, body: v.g('body') || null });
+    await loadPhase34(); closeSheet(); render(); toast('اتضاف ✓');
+  },
+  janaitem: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const kind = form.dataset.kind || 'encouragement';
+    await db.insert('shared_items', { owner_id: sharedOwnerId(), created_by: S.profile.id,
+      kind: kind, title: null, body: v.g('body') });
+    if (kind === 'challenge') {
+      await db.insert('challenges', { owner_id: sharedOwnerId(), week_start: thisWeekStart(),
+        title: v.g('body').slice(0, 200), created_by: S.profile.id });
+    }
+    await loadPhase34(); closeSheet(); render(); toast('اتبعتت ✓');
+  },
+  janatask: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await db.insert('tasks', { owner_id: sharedOwnerId(), title: v.g('title'),
+      due_date: v.g('due_date') || null, priority: 'medium', status: 'todo',
+      source: 'jana', created_by: S.profile.id, suggestion_state: 'pending' });
+    await loadPhase34(); closeSheet(); render(); toast('وصل المقترح ✓');
+  },
+  surprise: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    if (!v.g('body')) { toast('اكتبي الرسالة', 'bad'); return; }
+    const editing = form.dataset.id ? S.surprises.filter(x => x.id === form.dataset.id)[0] : null;
+    const row = {
+      owner_id: sharedOwnerId(), created_by: S.profile.id,
+      body: v.g('body'), trigger_kind: v.g('trigger_kind') || 'date',
+      trigger_ref: v.g('trigger_ref') || null, trigger_at: v.g('trigger_at') || null
+    };
+    let audioPath = editing ? editing.audio_path : null;
+    let audioErr = '';
+    if (S.recBlob) {
+      const path = row.owner_id + '/' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) + '.webm';
+      try {
+        await uploadAudio(path, S.recBlob);
+        audioPath = path;
+      } catch (e) { audioErr = (e && e.message) || 'الرفع فشل'; }
+    }
+    row.audio_path = audioPath;
+    row.audio_seconds = S.recBlob ? (S.recSeconds || null) : (editing ? editing.audio_seconds : null);
+    if (editing) await db.update('surprises', 'id=eq.' + editing.id, row);
+    else await db.insert('surprises', row);
+    S.recBlob = null; S.recUrl = null; S.recSeconds = 0; S.editingSurprise = null;
+    await loadPhase34(); closeSheet(); render();
+    toast(audioErr ? ('اتحفظت من غير صوت: ' + audioErr) : 'اتحفظت ✓', audioErr ? 'bad' : undefined);
+  },
+  assist: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('assistant_settings', { owner_id: S.profile.id, enabled: v.fd.get('enabled') === 'on',
+      messages_per_day: v.int('messages_per_day') || 0,
+      active_from: (v.g('active_from') || '09:00') + ':00',
+      active_to: (v.g('active_to') || '22:00') + ':00',
+      quiet_from: (v.g('quiet_from') || '23:30') + ':00',
+      quiet_to: (v.g('quiet_to') || '12:30') + ':00',
+      reflection_dow: v.int('reflection_dow') == null ? 5 : v.int('reflection_dow'),
+      reflection_hour: v.int('reflection_hour') == null ? 20 : v.int('reflection_hour'),
+      updated_at: new Date().toISOString() }, 'owner_id');
+    await loadPhase34(); closeSheet(); render(); toast('اتحفظ ✓');
+  },
+  assistant: async form => {
+    const v = formVals(form);
+    const a = assistantAnswer(v.g('q'));
+    S.assistantQ = v.g('q'); S.assistantReply = a ? a.reply : '';
+    openSheet(sheetAssistant());
+  }
+});
+
+/* ---------- بداية التطبيق: أهداف من كلام چنى ---------- */
+const STARTER_GOALS = [
+  { title: 'شهادة الإنقاذ', horizon: 'monthly', priority: 'high',
+    tasks: ['اتأكد من متطلبات شهادة الإنقاذ من الجهة المختصة', 'سجّل في أول دورة إنقاذ متاحة', 'خلّص مهارات الإنقاذ في التطبيق'] },
+  { title: 'أكاديمية السباحة الخاصة بي', horizon: 'long', priority: 'high',
+    tasks: ['اكتب فكرة الأكاديمية والخدمات اللي هتقدمها', 'اعمل دراسة سوق مبدئية للمنطقة', 'حدد رأس المال المطلوب تقديريًا'] },
+  { title: 'التفوق في الكلية', horizon: 'monthly', priority: 'medium',
+    tasks: ['حدد هدف الفصل ده', 'سجّل مواعيد المحاضرات والامتحانات'] },
+  { title: 'أشتغل بشهادات التدليك والحجامة', horizon: 'monthly', priority: 'medium',
+    tasks: ['جهّز سيرتك الذاتية', 'ضيف 3 مراكز مهتم بيها', 'ابعت أول طلب'] },
+  { title: 'أرجع لجسمي ولياقتي', horizon: 'monthly', priority: 'medium',
+    tasks: ['اعمل تقييم اللياقة', 'أول جلسة تمرين'] },
+  { title: 'ورد القرآن', horizon: 'daily', priority: 'low',
+    tasks: ['5 صفحات النهاردة'] }
+];
+
+async function seedStarterGoals() {
+  if (!S.profile || S.profile.role !== 'ahmed') return;
+  if (S.profile.starter_seeded_at) return;
+  if (S.goals.length > 0) {
+    try { await db.update('profiles', 'id=eq.' + S.profile.id, { starter_seeded_at: new Date().toISOString() }); } catch (e) {}
+    return;
+  }
+  try {
+    for (let i = 0; i < STARTER_GOALS.length; i++) {
+      const sg = STARTER_GOALS[i];
+      const ins = await db.insert('goals', { owner_id: S.profile.id, title: sg.title, horizon: sg.horizon,
+        priority: sg.priority, description: 'هدف من أول أهداف التطبيق — عدّله أو امسحه براحتك.' });
+      const gid = ins && ins[0] ? ins[0].id : null;
+      for (let j = 0; j < sg.tasks.length; j++) {
+        await db.insert('tasks', { owner_id: S.profile.id, goal_id: gid, title: sg.tasks[j], priority: 'medium', status: 'todo' });
+      }
+    }
+    await db.update('profiles', 'id=eq.' + S.profile.id, { starter_seeded_at: new Date().toISOString() });
+    S.profile.starter_seeded_at = new Date().toISOString();
+    await loadAll();
+  } catch (e) { /* لو الجداول لسه مش جاهزة، منعملش حاجة */ }
+}
+
+/* ---------- المساعد: رسالة واحدة في اليوم بالكتير ---------- */
+function maybeAssistantNudge() {
+  const a = S.asst;
+  if (!a || a.enabled === false) return;
+  const now = new Date();
+  const hm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+  const inRange = (from, to) => from <= to ? (hm >= from && hm <= to) : (hm >= from || hm <= to);
+  if (!inRange(String(a.active_from || '09:00').slice(0, 5), String(a.active_to || '22:00').slice(0, 5))) return;
+  if (inRange(String(a.quiet_from || '23:30').slice(0, 5), String(a.quiet_to || '12:30').slice(0, 5))) return;
+  const todayCount = S.aslog.filter(l => l.shown_on === todayISO()).length;
+  if (todayCount >= (Number(a.messages_per_day) || 0)) return;
+  const os = oneStepToday();
+  const p = pointsBreakdown();
+  const l = levelOf(p.total);
+  const msg = isHeavyToday()
+    ? 'النهاردة خفيف — كوباية مية كفاية.'
+    : (l.next && l.toNext <= 40 ? 'فاضلك ' + l.toNext + ' نقطة توصل مستوى «' + l.next.name + '». خطوة واحدة كفاية.'
+      : 'خطوتك النهاردة: ' + os.step.label + '.');
+  db.insert('assistant_log', { owner_id: S.profile.id, shown_on: todayISO(), kind: 'nudge', body: msg })
+    .then(r => { if (r && r[0]) S.aslog.unshift(r[0]); toast(msg); })
+    .catch(() => {});
+}
+
+
+/* ---------- المساحة الخاصة ---------- */
+function journalList() {
+  const q = (S.journalQuery || '').trim();
+  const rows = S.journal.slice();
+  if (!q) return rows;
+  return rows.filter(r => (r.body || '').indexOf(q) >= 0);
+}
+
+function viewJournal() {
+  const rows = journalList();
+  return p2Header('المساحة الخاصة', 'lock') +
+    '<div class="card">' +
+      '<div class="card-title">' + ic('edit') + ' اكتب اللي في دماغك</div>' +
+      '<form data-form="journal" class="stack" style="margin-top:8px">' +
+        '<textarea class="textarea" name="body" id="jr-body" rows="3" maxlength="5000" placeholder="أي حاجة — فكرة، زهق، حلم، حاجة مضايقاك…"></textarea>' +
+        '<div class="row" style="gap:10px;margin-top:8px">' +
+          '<select class="select grow" name="goal_id"><option value="">مش مرتبط بهدف</option>' +
+            S.goals.filter(g => g.status !== 'done').map(g => '<option value="' + g.id + '">' + esc(g.title) + '</option>').join('') +
+          '</select>' +
+          '<button class="btn btn-primary" type="submit" data-busy>حفظ</button>' +
+        '</div>' +
+      '</form>' +
+      '<div class="tiny dim" style="margin-top:10px;line-height:1.9">المساحة دي ليك لوحدك. مفيش حد بيشوفها — لا في لوحة چنى ولا في أي تقرير، ولا حتى لو حاولت تقراها من بره التطبيق، لأن قاعدة البيانات نفسها بتمنع. الحاجة الوحيدة اللي توصلها هي سطر تختاره انت وتضغط «شاركها مع چنى».</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row-between"><div class="card-title">' + ic('list') + ' اللي كتبته</div>' +
+        '<div class="tiny dim">' + S.journal.length + ' سطر</div></div>' +
+      '<form data-form="jsearch" style="margin-top:8px"><input class="input" name="q" placeholder="دوّر في كلامك…" value="' + esc(S.journalQuery || '') + '"></form>' +
+      (rows.length ? '<div class="p2-list" style="margin-top:10px">' + rows.map(r => {
+        const g = r.goal_id ? S.goals.filter(x => x.id === r.goal_id)[0] : null;
+        return '<button class="p2-li p2-li-tap" data-act="journal-open" data-id="' + r.id + '" style="align-items:flex-start">' +
+          '<div style="flex:1"><div class="small" style="line-height:1.9;text-align:right">' + esc((r.body || '').slice(0, 140)) + ((r.body || '').length > 140 ? '…' : '') + '</div>' +
+          '<div class="tiny dim" style="margin-top:4px">' + fmtDateShort(localDate(r.created_at)) + (g ? ' · ' + esc(g.title) : '') + '</div></div>' +
+          (r.shared_once ? '<span class="tag tag-green">اتشارك</span>' : '') + '</button>';
+      }).join('') + '</div>' : '<div class="tiny dim" style="margin-top:10px">' + (S.journalQuery ? 'مفيش حاجة فيها الكلمة دي.' : 'لسه مفيش حاجة. أول سطر هيظهر هنا.') + '</div>') +
+    '</div>' + p2Note();
+}
+
+function sheetJournal(id) {
+  const r = S.journal.filter(x => x.id === id)[0];
+  if (!r) return sheetMenu('مفيش سطر', []);
+  const g = r.goal_id ? S.goals.filter(x => x.id === r.goal_id)[0] : null;
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:8px"><div class="tiny dim">' + fmtDate(localDate(r.created_at)) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    (g ? '<div class="tiny dim" style="margin-bottom:8px">مرتبط بهدف: ' + esc(g.title) + '</div>' : '') +
+    '<div class="card card-flat"><div class="small" style="line-height:2;white-space:pre-wrap">' + esc(r.body) + '</div></div>' +
+    '<div class="stack-sm" style="margin-top:12px">' +
+      '<button class="btn btn-ghost btn-block" data-act="journal-share" data-id="' + r.id + '">شاركها مع چنى</button>' +
+      '<button class="btn btn-ghost btn-block" data-act="journal-edit" data-id="' + r.id + '">تعديل</button>' +
+      '<button class="btn btn-danger btn-block" data-act="journal-del-ask" data-id="' + r.id + '">حذف</button>' +
+    '</div>' +
+    '<div class="tiny dim" style="margin-top:10px">لو شاركتها، هي بتتبعت نسخة لمساحة «أنا وأحمد» وهي بس اللي بتظهر لچنى. السطر الأصلي بيفضل في مساحتك.</div>' +
+    '</div></div>';
+}
+
+Object.assign(ACTIONS, {
+  'journal-open': el => openSheet(sheetJournal(el.dataset.id)),
+  'journal-edit': el => {
+    const r = S.journal.filter(x => x.id === el.dataset.id)[0];
+    if (!r) return;
+    openSheet('<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+      '<div class="row-between" style="margin-bottom:14px"><div class="h2">تعديل</div>' +
+      '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+      '<form data-form="journaledit" data-id="' + r.id + '">' +
+        '<textarea class="textarea" name="body" rows="6" maxlength="5000">' + esc(r.body) + '</textarea>' +
+        '<button class="btn btn-primary btn-block" style="margin-top:10px" type="submit" data-busy>حفظ</button>' +
+      '</form></div></div>');
+  },
+  'journal-share': async el => {
+    if (!canWrite()) return;
+    const r = S.journal.filter(x => x.id === el.dataset.id)[0];
+    if (!r) return;
+    await db.insert('shared_items', { owner_id: sharedOwnerId(), created_by: S.profile.id,
+      kind: 'note', title: 'من مساحته الخاصة', body: r.body });
+    await db.update('journal', 'id=eq.' + r.id, { updated_at: new Date().toISOString() });
+    r.shared_once = true;
+    await loadPhase34(); closeSheet(); render(); toast('اتشاركت مع چنى ✓');
+  },
+  'journal-del-ask': el => openSheet(sheetConfirm('حذف السطر؟', 'هيتحذف نهائيًا من مساحتك.', 'احذف', 'journal-del', el.dataset.id)),
+  'journal-del': async el => {
+    if (!canWrite()) return;
+    await db.remove('journal', 'id=eq.' + el.dataset.id);
+    S.journal = S.journal.filter(x => x.id !== el.dataset.id);
+    closeSheet(); render(); toast('اتحذف');
+  }
+});
+
+Object.assign(P2_FORMS, {
+  journal: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    if (!v.g('body')) { toast('اكتب حاجة الأول', 'bad'); return; }
+    const ins = await db.insert('journal', { owner_id: S.profile.id, body: v.g('body'), goal_id: v.g('goal_id') || null });
+    if (ins && ins[0]) S.journal.unshift(ins[0]);
+    render(); toast('اتحفظ ✓');
+  },
+  journaledit: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    const id = form.dataset.id;
+    await db.update('journal', 'id=eq.' + id, { body: v.g('body'), updated_at: new Date().toISOString() });
+    const r = S.journal.filter(x => x.id === id)[0];
+    if (r) r.body = v.g('body');
+    closeSheet(); render(); toast('اتحفظ ✓');
+  },
+  jsearch: async form => {
+    const v = formVals(form);
+    S.journalQuery = v.g('q');
+    render();
+  }
+});
+
+/* ---------- التحدي المشترك الأسبوعي ---------- */
+const CHALLENGE_IDEAS = [
+  { key: 'sunan', title: 'نصلي السنن الرواتب كلها الأسبوع ده' },
+  { key: 'training', title: 'نلتزم بتمارين الأسبوع كلنا' },
+  { key: 'wird', title: '5 صفحات قرآن كل يوم' },
+  { key: 'water', title: '8 كبايات مية في اليوم' },
+  { key: 'sleep', title: 'ننام قبل 12:30 أربع أيام' },
+  { key: 'reading', title: '20 صفحة من كتابنا المشترك' },
+  { key: 'silah', title: 'نتصل بواحد من العيلة كل يوم' },
+  { key: 'sadaqa', title: 'صدقة صغيرة كل يوم' },
+  { key: 'istighfar', title: '100 استغفار في اليوم' },
+  { key: 'walk', title: 'نص ساعة مشي يوميًا' },
+  { key: 'nophone', title: 'ساعة قبل النوم من غير موبايل' },
+  { key: 'kindword', title: 'كلمة حلوة لواحد قريب كل يوم' }
+];
+
+function challengeOfWeek() {
+  return S.sharedChallenges.filter(c => c.week_start === thisWeekStart())[0] || null;
+}
+
+function suggestedIdea() {
+  const ws = thisWeekStart();
+  const idx = Math.floor(Date.parse(ws + 'T00:00:00Z') / (7 * 86400000));
+  return CHALLENGE_IDEAS[Math.abs(idx) % CHALLENGE_IDEAS.length];
+}
+
+async function ensureWeeklyChallenge() {
+  if (S.scEnsured) return;
+  if (!S.profile || !S.link) return;
+  S.scEnsured = true;
+  if (challengeOfWeek()) return;
+  const idea = suggestedIdea();
+  try {
+    await request(REST + 'shared_challenges?on_conflict=owner_id,week_start', {
+      method: 'POST',
+      body: { owner_id: sharedOwnerId(), week_start: thisWeekStart(), template_key: idea.key,
+        title: idea.title, created_by: S.profile.id },
+      headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }
+    });
+    S.sharedChallenges = await safeSelect('shared_challenges', 'select=*&order=week_start.desc&limit=12');
+  } catch (e) {}
+}
+
+function scDoneBy(challengeId, uid) {
+  return S.scDone.some(r => r.challenge_id === challengeId && r.user_id === uid);
+}
+
+function sharedChallengeCard() {
+  const c = challengeOfWeek();
+  const me = S.profile.id;
+  const them = S.partner ? S.partner.id : null;
+  const who = S.partner ? (S.partner.display_name || 'الطرف التاني') : 'الطرف التاني';
+  if (!c) {
+    return '<div class="card"><div class="card-title">' + ic('target') + ' التحدي المشترك</div>' +
+      '<div class="tiny dim" style="margin-top:6px">' + (S.link ? 'بنجهّز تحدي الأسبوع…' : 'التحدي المشترك بيبدأ لما الحسابين يتربطوا.') + '</div></div>';
+  }
+  const mine = scDoneBy(c.id, me);
+  const theirs = them ? scDoneBy(c.id, them) : false;
+  return '<div class="card card-hero">' +
+    '<div class="row-between"><div class="kicker">تحدي الأسبوع المشترك</div>' +
+    '<button class="btn-quiet" data-act="sc-pick">غيّره</button></div>' +
+    '<div class="h3" style="margin-top:8px;line-height:1.8">' + esc(c.title) + '</div>' +
+    '<div class="tiny dim" style="margin-top:4px">اقتراح التطبيق للأسبوع ده — مش إلزام. غيّروه أو سيبوه، مفيش حاجة هتتكسر.</div>' +
+    '<div class="p2-list" style="margin-top:12px">' +
+      '<div class="p2-li"><span class="p2-ex" style="font-weight:400">أنا</span>' +
+        '<button class="tag ' + (mine ? 'tag-green' : '') + '" data-act="sc-toggle" data-id="' + c.id + '">' + (mine ? 'خلصته ✓' : 'لسه') + '</button></div>' +
+      '<div class="p2-li"><span class="p2-ex" style="font-weight:400">' + esc(who) + '</span>' +
+        '<span class="tag ' + (theirs ? 'tag-green' : '') + '">' + (theirs ? 'خلصه ✓' : 'لسه') + '</span></div>' +
+    '</div></div>';
+}
+
+function sheetChallengePick() {
+  const c = challengeOfWeek();
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">تحدي الأسبوع</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<div class="tiny dim" style="margin-bottom:10px">اختار من القايمة أو اكتب تحديكم. أي تغيير بيظهر للطرف التاني على طول.</div>' +
+    '<div class="p2-list">' + CHALLENGE_IDEAS.map(i =>
+      '<button class="p2-li p2-li-tap" data-act="sc-set" data-key="' + i.key + '" data-title="' + esc(i.title) + '">' +
+      '<span class="p2-ex" style="font-weight:400">' + esc(i.title) + '</span>' +
+      (c && c.template_key === i.key ? '<span class="tag tag-green">الحالي</span>' : '<span class="tag">اختار</span>') +
+      '</button>').join('') + '</div>' +
+    '<form data-form="sccustom" style="margin-top:12px">' +
+      '<div class="field"><label>أو اكتب تحديكم</label><input class="input" name="title" maxlength="300" placeholder="مثال: نتصدق كل يوم بمبلغ صغير"></div>' +
+      '<button class="btn btn-ghost btn-block" type="submit" data-busy>خليه هو ده</button>' +
+    '</form></div></div>';
+}
+
+Object.assign(ACTIONS, {
+  'sc-pick': () => openSheet(sheetChallengePick()),
+  'sc-set': async el => {
+    if (!canWrite()) return;
+    await dbUpsert('shared_challenges', { owner_id: sharedOwnerId(), week_start: thisWeekStart(),
+      template_key: el.dataset.key, title: el.dataset.title, created_by: S.profile.id,
+      updated_at: new Date().toISOString() }, 'owner_id,week_start');
+    S.sharedChallenges = await safeSelect('shared_challenges', 'select=*&order=week_start.desc&limit=12');
+    closeSheet(); render(); toast('اتغيّر التحدي ✓');
+  },
+  'sc-toggle': async el => {
+    if (!canWrite()) return;
+    const id = el.dataset.id;
+    const mine = S.scDone.filter(r => r.challenge_id === id && r.user_id === S.profile.id)[0];
+    if (mine) {
+      await db.remove('shared_challenge_done', 'challenge_id=eq.' + id + '&user_id=eq.' + S.profile.id);
+      S.scDone = S.scDone.filter(r => !(r.challenge_id === id && r.user_id === S.profile.id));
+    } else {
+      await dbUpsert('shared_challenge_done', { challenge_id: id, user_id: S.profile.id }, 'challenge_id,user_id');
+      S.scDone.push({ challenge_id: id, user_id: S.profile.id });
+    }
+    render();
+  }
+});
+
+Object.assign(P2_FORMS, {
+  sccustom: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    if (!v.g('title')) { toast('اكتب التحدي', 'bad'); return; }
+    await dbUpsert('shared_challenges', { owner_id: sharedOwnerId(), week_start: thisWeekStart(),
+      template_key: null, title: v.g('title'), created_by: S.profile.id,
+      updated_at: new Date().toISOString() }, 'owner_id,week_start');
+    S.sharedChallenges = await safeSelect('shared_challenges', 'select=*&order=week_start.desc&limit=12');
+    closeSheet(); render(); toast('اتحفظ ✓');
+  }
+});
+
+/* ---------- محاضرة رمضان وحالة اليوم ---------- */
+const DOW_NAMES = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const MOODS = [['good', 'تمام'], ['tired', 'تعبان'], ['upset', 'مخنوق'], ['unfocused', 'مش مركز']];
+
+function quietNow() {
+  const a = S.asst || {};
+  const now = new Date();
+  const hm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+  const from = String(a.quiet_from || '23:30').slice(0, 5);
+  const to = String(a.quiet_to || '12:30').slice(0, 5);
+  return from <= to ? (hm >= from && hm <= to) : (hm >= from || hm <= to);
+}
+
+function lectureWeekLog() {
+  return S.lectureLogs.filter(l => l.week_start === thisWeekStart())[0] || null;
+}
+
+function lectureDueToday() {
+  const c = S.couple || {};
+  if (c.lecture_enabled === false) return false;
+  const dow = Number(c.lecture_dow == null ? 5 : c.lecture_dow);
+  const today = new Date(todayISO() + 'T12:00:00').getDay();
+  const yesterday = new Date(addDaysISO(todayISO(), -1) + 'T12:00:00').getDay();
+  // بيظهر يوم المحاضرة، ولو اليوم اللي بعده ولسه مسجلهاش
+  return (today === dow) || (yesterday === dow && !lectureWeekLog());
+}
+
+function lectureCard() {
+  if (!S.couple) return '';
+  if (!lectureDueToday()) return '';
+  if (quietNow()) return '';
+  const log = lectureWeekLog();
+  if (log && log.status === 'done') return '';
+  const c = S.couple || {};
+  const missed = S.lectureLogs.filter(l => l.week_start < thisWeekStart() && l.status !== 'done')[0];
+  return '<div class="card" style="margin-bottom:12px">' +
+    '<div class="row-between"><div class="kicker">' + (c.lecture_title ? esc(c.lecture_title) : 'محاضرة الاستعداد لرمضان') + '</div>' +
+    '<button class="btn-quiet" data-act="lecture-settings">إعداد</button></div>' +
+    '<div class="h3" style="margin-top:8px;line-height:1.8">سمعت المحاضرة النهاردة مع چنى؟</div>' +
+    (missed ? '<div class="tiny dim" style="margin-top:4px">فاتت محاضرة أسبوع فات — مفيش مشكلة خالص، بنكمل من هنا.</div>' : '') +
+    '<div class="row" style="gap:8px;margin-top:12px">' +
+      '<button class="btn btn-primary grow" data-act="lecture-done">سمعتها ✓</button>' +
+      '<button class="btn btn-ghost grow" data-act="lecture-later">لسه</button>' +
+    '</div></div>';
+}
+
+function moodTodayRow() {
+  return S.moods.filter(m => m.log_date === todayISO())[0] || null;
+}
+
+function moodCard() {
+  const row = moodTodayRow();
+  if (!row) {
+    return '<div class="card" style="margin-bottom:12px">' +
+      '<div class="kicker">عامل إيه النهاردة؟</div>' +
+      '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">' +
+      MOODS.map(m => '<button class="btn btn-ghost grow" data-act="mood-set" data-m="' + m[0] + '">' + m[1] + '</button>').join('') +
+      '</div>' +
+      '<div class="tiny dim" style="margin-top:8px">ده ليك انت بس — مش بيظهر في أي مكان تاني غير لو انت اخترت.</div>' +
+    '</div>';
+  }
+  if (row.mood === 'good') return '';
+  if (row.talked_at || row.dismissed_at) return '';
+  return '<div class="card card-hero" style="margin-bottom:12px">' +
+    '<div class="kicker">من چنى</div>' +
+    '<div class="h3" style="margin-top:8px;line-height:1.9">مكلمتش چنى ليه؟ يلا جري عليها، هي مستنياك.</div>' +
+    '<div class="row" style="gap:8px;margin-top:12px">' +
+      '<button class="btn btn-primary grow" data-act="mood-talked">كلمتها ✓</button>' +
+      '<button class="btn btn-ghost grow" data-act="mood-dismiss">مش دلوقتي</button>' +
+    '</div></div>';
+}
+
+function checkinCards() {
+  return lectureCard() + moodCard() + weeklyCard();
+}
+
+function sheetLectureSettings() {
+  const c = S.couple || {};
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:14px"><div class="h2">محاضرة الاستعداد لرمضان</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إلغاء</button></div>' +
+    '<form data-form="lecture" class="stack">' +
+      '<label class="switch-row" style="cursor:pointer"><div style="flex:1"><div class="h3">فعّالة</div>' +
+        '<div class="tiny dim">التذكير بيظهر في يومها وبس، ومش بيظهر في ساعات هدوءه.</div></div>' +
+        '<input type="checkbox" name="lecture_enabled" class="hidden" ' + (c.lecture_enabled === false ? '' : 'checked') + '>' +
+        '<span class="switch ' + (c.lecture_enabled === false ? '' : 'is-on') + '"></span></label>' +
+      '<div class="field"><label>يوم المحاضرة</label><select class="select" name="lecture_dow">' +
+        DOW_NAMES.map((d, i) => '<option value="' + i + '"' + (Number(c.lecture_dow == null ? 5 : c.lecture_dow) === i ? ' selected' : '') + '>' + d + '</option>').join('') +
+      '</select></div>' +
+      '<div class="field"><label>اسم المحاضرة (اختياري)</label><input class="input" name="lecture_title" maxlength="120" placeholder="مثال: محاضرة الاستعداد لرمضان" value="' + esc(c.lecture_title || '') + '"></div>' +
+      '<button class="btn btn-primary btn-block" type="submit" data-busy>حفظ</button>' +
+    '</form></div></div>';
+}
+
+Object.assign(ACTIONS, {
+  'mood-set': async el => {
+    if (!canWrite()) return;
+    await dbUpsert('mood_logs', { owner_id: S.profile.id, log_date: todayISO(), mood: el.dataset.m }, 'owner_id,log_date');
+    S.moods = await safeSelect('mood_logs', 'select=*&order=log_date.desc&limit=20');
+    render();
+  },
+  'mood-talked': async () => {
+    if (!canWrite()) return;
+    await db.update('mood_logs', 'log_date=eq.' + todayISO(), { talked_at: new Date().toISOString() });
+    const r = moodTodayRow(); if (r) r.talked_at = new Date().toISOString();
+    render(); toast('الله يسعدكم ♥');
+  },
+  'mood-dismiss': async () => {
+    if (!canWrite()) return;
+    await db.update('mood_logs', 'log_date=eq.' + todayISO(), { dismissed_at: new Date().toISOString() });
+    const r = moodTodayRow(); if (r) r.dismissed_at = new Date().toISOString();
+    render();
+  },
+  'lecture-done': async () => {
+    if (!canWrite()) return;
+    await dbUpsert('lecture_logs', { owner_id: S.profile.id, week_start: thisWeekStart(), status: 'done' }, 'owner_id,week_start');
+    S.lectureLogs = await safeSelect('lecture_logs', 'select=*&order=week_start.desc&limit=12');
+    render(); toast('تمام ✓');
+  },
+  'lecture-later': async () => {
+    if (!canWrite()) return;
+    await dbUpsert('lecture_logs', { owner_id: S.profile.id, week_start: thisWeekStart(), status: 'later' }, 'owner_id,week_start');
+    S.lectureLogs = await safeSelect('lecture_logs', 'select=*&order=week_start.desc&limit=12');
+    render(); toast('مفيش ضغط — موجودة لما تحب');
+  },
+  'lecture-settings': () => openSheet(sheetLectureSettings())
+});
+
+Object.assign(P2_FORMS, {
+  lecture: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('couple_settings', { owner_id: sharedOwnerId(),
+      lecture_enabled: v.fd.get('lecture_enabled') === 'on',
+      lecture_dow: v.int('lecture_dow') == null ? 5 : v.int('lecture_dow'),
+      lecture_title: v.g('lecture_title') || null,
+      updated_by: S.profile.id, updated_at: new Date().toISOString() }, 'owner_id');
+    S.couple = (await safeSelect('couple_settings', 'select=*&limit=1'))[0] || null;
+    closeSheet(); render(); toast('اتحفظ ✓');
+  }
+});
+
+/* ---------- وقفة الأسبوع ---------- */
+const WEEKLY_QS = [
+  ['best', 'أحلى حاجة حصلت الأسبوع ده؟'],
+  ['hard', 'إيه اللي تعبك فيه؟'],
+  ['change', 'إيه اللي عايز تغيّره الأسبوع الجاي؟'],
+  ['grateful', 'إيه اللي ممتن له؟']
+];
+
+function weeklyRow(ws) {
+  return S.weekly.filter(r => r.week_start === (ws || thisWeekStart()))[0] || null;
+}
+
+function weeklyDue() {
+  const a = S.asst || {};
+  const dow = Number(a.reflection_dow == null ? 5 : a.reflection_dow);
+  const hour = Number(a.reflection_hour == null ? 20 : a.reflection_hour);
+  const now = new Date();
+  const today = new Date(todayISO() + 'T12:00:00').getDay();
+  const hm = now.getHours();
+  return (today === dow && hm >= hour) || (today === (dow % 7 + 1) % 7 && hm < 12) || weeklyRow() === null && today > dow && today <= 6;
+}
+
+function weeklyCard() {
+  if (!weeklyDue()) return '';
+  const row = weeklyRow();
+  if (row && row.intention && row.grateful) return '';
+  return '<div class="card" style="margin-bottom:12px">' +
+    '<div class="kicker">وقفة الأسبوع</div>' +
+    '<div class="h3" style="margin-top:8px;line-height:1.8">' + (row ? 'كمّل وقفة الأسبوع' : 'أربع أسئلة صغيرة على الأسبوع اللي فات') + '</div>' +
+    '<div class="tiny dim" style="margin-top:4px">دي ليك لوحدك. مفيش حد بيشوفها غير لو انت شاركتها.</div>' +
+    '<button class="btn btn-primary btn-block" style="margin-top:12px" data-act="nav" data-route="weekly">' + (row ? 'كمّل' : 'نبدأ') + '</button>' +
+  '</div>';
+}
+
+function viewWeekly() {
+  const row = weeklyRow() || {};
+  const history = S.weekly.slice().sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)));
+  return p2Header('وقفة الأسبوع', 'moon') +
+    '<div class="card">' +
+      '<div class="kicker">الأسبوع اللي بدأ ' + fmtDateShort(thisWeekStart()) + '</div>' +
+      '<form data-form="weekly" class="stack" style="margin-top:10px">' +
+        WEEKLY_QS.map(q =>
+          '<div class="field"><label>' + esc(q[1]) + '</label>' +
+          '<textarea class="textarea" name="' + q[0] + '" rows="3" maxlength="1000">' + esc(row[q[0]] || '') + '</textarea></div>').join('') +
+        '<div class="field"><label>نية الأسبوع الجاي — سطر واحد</label>' +
+          '<input class="input" name="intention" maxlength="300" value="' + esc(row.intention || '') + '" placeholder="مثال: ألتزم ب3 تمارين وأخلص درس تشريح">' +
+          '<div class="hint">لو حبيت، السطر ده يبقى هدف بضغطة واحدة.</div></div>' +
+        '<button class="btn btn-primary btn-block" type="submit" data-busy>' + ic('tick') + ' حفظ الوقفة</button>' +
+      '</form>' +
+      (row.id && row.intention && !row.goal_id
+        ? '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="weekly-to-goal">' + ic('target') + ' خلّي نية الأسبوع هدف</button>'
+        : '') +
+      (row.id && row.goal_id ? '<div class="tiny dim" style="margin-top:8px">النية دي بقت هدف عندك ✓</div>' : '') +
+      (row.id ? '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="weekly-share">شاركها مع چنى</button>' : '') +
+      '<div class="tiny dim" style="margin-top:10px;line-height:1.9">وقفة الأسبوع ليك لوحدك: مفيش حد بيشوفها، لا في لوحة چنى ولا في أي تقرير، وقاعدة البيانات نفسها بتمنع. الحاجة الوحيدة اللي توصلها هي اللي تضغط «شاركها مع چنى».</div>' +
+    '</div>' +
+    (history.length ? '<div class="card"><div class="card-title">' + ic('list') + ' وقفات فاتت</div>' +
+      '<div class="p2-list" style="margin-top:6px">' + history.map(r =>
+        '<button class="p2-li p2-li-tap" data-act="weekly-open" data-ws="' + r.week_start + '">' +
+        '<div><div class="p2-ex">أسبوع ' + fmtDateShort(r.week_start) + '</div>' +
+        '<div class="tiny dim">' + esc((r.intention || r.best || 'وقفة محفوظة').slice(0, 50)) + '</div></div>' +
+        '<span class="tag">افتح</span></button>').join('') + '</div></div>' : '') +
+    p2Note();
+}
+
+function sheetWeeklyPast(ws) {
+  const r = weeklyRow(ws);
+  if (!r) return sheetMenu('مفيش وقفة', []);
+  return '<div class="sheet"><div class="sheet-grab"></div><div class="sheet-in">' +
+    '<div class="row-between" style="margin-bottom:10px"><div class="h2">أسبوع ' + fmtDateShort(r.week_start) + '</div>' +
+    '<button class="btn-quiet" data-act="close-sheet">إغلاق</button></div>' +
+    WEEKLY_QS.map(q => (r[q[0]] ? '<div class="card card-flat" style="margin-bottom:10px"><div class="tiny dim">' + esc(q[1]) + '</div>' +
+      '<div class="small" style="line-height:1.95;margin-top:4px">' + esc(r[q[0]]) + '</div></div>' : '')).join('') +
+    (r.intention ? '<div class="card card-flat"><div class="tiny dim">نية الأسبوع الجاي</div><div class="small" style="margin-top:4px">' + esc(r.intention) + '</div></div>' : '') +
+    '</div></div>';
+}
+
+Object.assign(ACTIONS, {
+  'weekly-open': el => openSheet(sheetWeeklyPast(el.dataset.ws)),
+  'weekly-to-goal': async () => {
+    if (!canWrite()) return;
+    const row = weeklyRow();
+    if (!row || !row.intention) { toast('اكتب النية الأول', 'bad'); return; }
+    const ins = await db.insert('goals', { owner_id: S.profile.id, title: row.intention.slice(0, 200),
+      horizon: 'weekly', priority: 'medium', description: 'من وقفة الأسبوع' });
+    const gid = ins && ins[0] ? ins[0].id : null;
+    await db.update('weekly_reflections', 'id=eq.' + row.id, { goal_id: gid, updated_at: new Date().toISOString() });
+    row.goal_id = gid;
+    await loadAll(); render(); toast('بقى هدف ✓');
+  },
+  'weekly-share': async () => {
+    if (!canWrite()) return;
+    const row = weeklyRow();
+    if (!row) return;
+    const body = WEEKLY_QS.filter(q => row[q[0]]).map(q => q[1] + '\n' + row[q[0]]).join('\n\n') +
+      (row.intention ? '\n\nنية الأسبوع الجاي: ' + row.intention : '');
+    await db.insert('shared_items', { owner_id: sharedOwnerId(), created_by: S.profile.id,
+      kind: 'note', title: 'وقفة الأسبوع', body: body });
+    await loadPhase34(); render(); toast('اتشاركت ✓');
+  }
+});
+
+Object.assign(P2_FORMS, {
+  weekly: async form => {
+    const v = formVals(form);
+    if (!canWrite()) return;
+    await dbUpsert('weekly_reflections', { owner_id: S.profile.id, week_start: thisWeekStart(),
+      best: v.g('best') || null, hard: v.g('hard') || null, change: v.g('change') || null,
+      grateful: v.g('grateful') || null, intention: v.g('intention') || null,
+      updated_at: new Date().toISOString() }, 'owner_id,week_start');
+    S.weekly = await safeSelect('weekly_reflections', 'select=*&order=week_start.desc&limit=60');
+    render(); toast('اتحفظت الوقفة ✓');
+  }
+});
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
